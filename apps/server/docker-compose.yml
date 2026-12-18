@@ -1,0 +1,43 @@
+# Local Postgres for development. Production provisioning is Coolify's job
+# (CLAUDE.md CI/CD) -- the `api` service below is the interim "quick direct
+# deploy" to the VPS (project-owner decision 2026-08-07: ship this now, do
+# the real Coolify/CI pipeline later), not a substitute for it.
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: marble
+      # Sourced from .env (docker-compose auto-loads a project-root .env for
+      # ${...} substitution, same file the `api` service below loads via
+      # `env_file:`) -- never hardcode a real password here (CLAUDE.md
+      # Security). Must match the password embedded in .env's DATABASE_URL.
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: marble
+    ports:
+      # Bound to loopback only -- this VPS-deployed compose file previously
+      # published 5432 on all interfaces with a guessable password (audit
+      # finding, 2026-08-22). `api` reaches Postgres via `network_mode: host`
+      # below, so it shares the host's own network namespace and can still
+      # reach 127.0.0.1:5432 directly; only the outside world is now blocked.
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - marble-postgres-data:/var/lib/postgresql/data
+
+  api:
+    build: .
+    env_file: .env
+    # `.env`'s DATABASE_URL points at `localhost:5432`, written for the
+    # normal "run uvicorn directly on the host, Postgres's port published to
+    # host localhost" dev setup -- host networking is what makes that string
+    # still correct from inside this container too (its own `localhost`
+    # becomes the VPS's), rather than needing a second, container-specific
+    # DATABASE_URL that points at the `postgres` service name instead.
+    # `ports:` is meaningless under host networking (uvicorn binds directly
+    # to the host's own 0.0.0.0:8000).
+    network_mode: host
+    depends_on:
+      - postgres
+    restart: unless-stopped
+
+volumes:
+  marble-postgres-data:

@@ -1,0 +1,6 @@
+# Postgres driver, layered on top of the base requirements. Only needed for
+# the manual Docker+Postgres local-host path (docs/backend/LocalHost.md
+# "Advanced: manual setup with Docker + Postgres") or the future hosted tier
+# -- the plugin-managed default (SQLite) never imports this (BACKEND-024).
+-r requirements.txt
+psycopg[binary]==3.2.4

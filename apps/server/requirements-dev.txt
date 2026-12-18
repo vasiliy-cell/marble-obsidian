@@ -1,0 +1,6 @@
+# Dev-only dependencies for the FastAPI backend (tests + linting). Not installed in production.
+-r requirements.txt
+pytest==8.3.3
+# BACKEND-014: bumped from 0.27.2 -- google-genai==1.75.0 requires httpx>=0.28.1.
+httpx==0.28.1
+ruff==0.7.4

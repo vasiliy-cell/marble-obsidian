@@ -1,0 +1,54 @@
+# Runtime dependencies for the FastAPI backend. Store-agnostic on purpose:
+# local-host's sanctioned store is SQLite (docs/backend/LocalHost.md "Why
+# SQLite, not Postgres"), served entirely by stdlib sqlite3 -- nothing here
+# talks to Postgres directly, sqlalchemy resolves a driver lazily per
+# DATABASE_URL's scheme. A Postgres driver is only needed for the manual
+# Docker+Postgres path or the future hosted tier; see requirements-postgres.txt.
+fastapi==0.115.0
+uvicorn[standard]==0.30.6
+sqlalchemy==2.0.35
+alembic==1.13.3
+bcrypt==4.2.0
+pyjwt==2.9.0
+
+# Gemini SDK for the default LLMProvider (llm_provider.py's GeminiProvider,
+# DEFAULT_PROVIDER="gemini"). Only llm_provider.py imports this by name.
+#
+# Live-testing report (2026-08-31): this was pinned to 1.75.0, a version
+# that has never existed on PyPI (real latest at the time of this fix is
+# 1.47.0) -- `pip install -r requirements.txt` has been failing outright on
+# every real machine since this pin was introduced (BACKEND-014), which is
+# the actual root cause behind "sources won't add / chat won't send" once
+# CLIENT-209/210's plugin-managed bootstrap started actually running this
+# file for real instead of the number just sitting unused in a manual-setup
+# doc nobody had run fresh. Pinned to the real latest instead of guessing
+# what a future release's version number would be.
+google-genai==1.47.0
+
+# Anthropic SDK for the claude LLMProvider (llm_provider.py's ClaudeProvider,
+# BACKEND-021's anthropic_client_from_env). Only llm_provider.py imports this
+# by name.
+#
+# Live-testing report (2026-08-31): same problem as google-genai above --
+# pinned to 1.2.0, a version number this SDK has never reached (it is still
+# on the 0.x series; real latest is 0.125.0).
+anthropic==0.125.0
+
+# OpenAI SDK for embedding.py's OpenAI-backed EmbeddingClient (BACKEND-025:
+# text-embedding-3-small, the OPENAI_API_KEY fallback when GEMINI_API_KEY is
+# unset -- docs/backend/AI.md "Embedding provider (retrieval) is independent
+# of the chat LLM provider"). Only embedding.py imports this by name.
+openai==1.54.4
+
+# fastembed (Qdrant's ONNX-runtime-based embedding library) for embedding.py's
+# zero-key local EmbeddingClient (BACKEND-029) -- the default embedding
+# provider when neither GEMINI_API_KEY nor OPENAI_API_KEY is set, following
+# Obsidian's own Smart Connections plugin precedent (a small model run
+# in-process, no API key, no network call once its weights are cached).
+# Deliberately not `sentence-transformers`: that pulls in PyTorch as a hard
+# dependency (100s of MB to 1+GB), a bad fit for a plugin-managed venv whose
+# whole point is a fast, small, "just works" bootstrap. fastembed depends
+# only on onnxruntime + tokenizers + huggingface-hub (for the one-time model
+# download) -- no torch, no CUDA toolchain assumptions. Only embedding.py
+# imports this by name.
+fastembed==0.8.0

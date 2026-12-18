@@ -1,0 +1,17 @@
+{
+  "name": "marble",
+  "private": true,
+  "version": "0.0.0",
+  "description": "Marble AI — monorepo root",
+  "scripts": {
+    "build": "pnpm -r run build && pnpm run build:server",
+    "build:server": "bash scripts/build-server.sh",
+    "lint": "pnpm -r --if-present run lint && pnpm run lint:server",
+    "lint:server": "bash scripts/lint-server.sh",
+    "test": "pnpm -r --if-present run test && pnpm run test:server",
+    "test:server": "bash scripts/test-server.sh"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

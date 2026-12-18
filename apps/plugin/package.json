@@ -1,0 +1,42 @@
+{
+  "name": "@marble/plugin",
+  "private": true,
+  "version": "0.0.0",
+  "description": "Marble Obsidian plugin (TypeScript + React + React Flow). Bootstrap wired in INFRA-009.",
+  "scripts": {
+    "build": "tsc -p tsconfig.json --noEmit && node esbuild.config.mjs production",
+    "dev": "node esbuild.config.mjs watch",
+    "test": "vitest run",
+    "lint": "eslint src esbuild.config.mjs vitest.config.ts"
+  },
+  "dependencies": {
+    "@marble/protocol": "workspace:*",
+    "@marble/shared": "workspace:*",
+    "@marble/types": "workspace:*",
+    "@xyflow/react": "^12.11.2",
+    "dompurify": "^3.4.12",
+    "elkjs": "^0.9.3",
+    "fflate": "^0.8.4",
+    "katex": "^0.18.0",
+    "marked": "^18.0.6",
+    "react": "^19.2.7",
+    "react-dom": "^19.2.7",
+    "sql.js": "^1.14.1",
+    "ts-fsrs": "^5.4.1"
+  },
+  "devDependencies": {
+    "@types/node": "^26.1.1",
+    "@types/react": "^19.2.17",
+    "@types/react-dom": "^19.2.3",
+    "@types/sql.js": "^1.4.11",
+    "builtin-modules": "^5.3.0",
+    "esbuild": "^0.28.1",
+    "eslint": "^10.7.0",
+    "jsdom": "^29.1.1",
+    "obsidian": "^1.13.1",
+    "obsidian-typings": "^6.34.0",
+    "typescript": "^5.5.4",
+    "typescript-eslint": "^8.64.0",
+    "vitest": "^4.1.10"
+  }
+}

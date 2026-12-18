@@ -1,0 +1,42 @@
+name: Release Obsidian plugin
+
+# Obsidian's own Release requirement: a GitHub Release's tag must exactly
+# match manifest.json's `version` field. Push a tag in that shape (e.g.
+# `1.0.1`) to publish — scripts/build-release.sh is what actually builds and
+# packages everything this workflow just uploads.
+on:
+  push:
+    tags:
+      - "[0-9]+.[0-9]+.[0-9]+"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - run: bash scripts/build-release.sh
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            apps/plugin/dist/main.js
+            apps/plugin/dist/manifest.json
+            apps/plugin/dist/styles.css
+            apps/plugin/dist/sql-wasm.wasm
+            apps/plugin/dist/server-assets.zip

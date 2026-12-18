@@ -1,0 +1,14 @@
+{
+  "name": "@marble/shared",
+  "private": true,
+  "version": "0.0.0",
+  "description": "Cross-cutting helpers usable by both apps/plugin and apps/server-facing TS code.",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "scripts": {
+    "build": "tsc -p tsconfig.json"
+  },
+  "devDependencies": {
+    "typescript": "^5.5.4"
+  }
+}

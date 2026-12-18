@@ -1,0 +1,17 @@
+target-version = "py39"
+line-length = 110
+exclude = [".venv", "alembic/versions"]
+
+[lint]
+select = ["E", "F", "I", "UP", "B"]
+# UP007 ("Optional[X] -> X | None") is a false positive here: the runtime is
+# Python 3.9 (see apps/server/.venv), where bare `X | None` type syntax
+# raises TypeError outside `from __future__ import annotations` — Optional[X]
+# is the correct idiom for this target-version, not something to upgrade.
+ignore = ["UP007"]
+
+[lint.flake8-bugbear]
+# FastAPI's dependency-injection pattern intentionally calls Depends()/Query()
+# as a default argument value on every route — not the mutable-default-arg
+# bug B008 otherwise catches.
+extend-immutable-calls = ["fastapi.Depends", "fastapi.Query", "fastapi.Path", "fastapi.Body"]
