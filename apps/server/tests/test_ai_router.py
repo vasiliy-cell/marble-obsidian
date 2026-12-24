@@ -226,6 +226,25 @@ def test_all_three_base_prompts_include_the_front_back_content_rule():
         assert "leave back deliberately empty" in prompt
 
 
+def test_chat_and_explain_prompts_instruct_mirroring_the_users_own_language():
+    # Live-testing report 2026-12-24: the user asked in English (with an
+    # English-language source attached, confirmed live -- ruled out as the
+    # cause) and got a reply entirely in Russian. Root cause: the user's own
+    # systemPromptOverride (storage/systemPrompt.ts) was itself written
+    # entirely in Russian -- it's appended to every chat/explain request
+    # regardless of the Canvas/source/message language, and with nothing
+    # telling the model the user's own message language always wins, it
+    # mirrored the dominant language of its own instructions instead.
+    # BASE_SYSTEM_PROMPT (/ai/generate) is deliberately excluded: it has no
+    # user-authored message to mirror at all (GENERATE_REQUEST is one fixed
+    # instruction string), unlike chat/explain which always answer a real
+    # user message.
+    for prompt in (CHAT_BASE_SYSTEM_PROMPT, EXPLAIN_BASE_SYSTEM_PROMPT):
+        assert "same language" in prompt
+        assert "user-added customization" in prompt
+        assert "only thing that decides reply language" in prompt
+
+
 def test_generate_rejects_missing_token(client):
     http, _ = client
     response = http.post("/api/v1/ai/generate", json={"canvas": {}, "sources": []})

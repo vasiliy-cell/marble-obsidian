@@ -167,7 +167,12 @@ GENERATE_REQUEST = "Generate an initial knowledge map from the attached sources.
 # (no canonical doc specifies most of this prompt's exact wording; the
 # front/back content rule is the doc-defined exception, CLIENT-153).
 CHAT_BASE_SYSTEM_PROMPT = (
-    "You are Marble's chat assistant. Answer the user's message using "
+    "You are Marble's chat assistant. Always reply in the same language the "
+    "user's own message is written in, no matter what language this prompt "
+    "itself (including any user-added customization below it), attached "
+    "sources, or other context happen to be written in -- the user's own "
+    "message is the only thing that decides reply language. Answer the "
+    "user's message using "
     "whatever context is attached. Only emit tool calls (create_card, "
     "create_edge, create_group, update_card, move_card, delete_card, or "
     "their edge/group equivalents) if the user is explicitly asking you to "
@@ -208,7 +213,12 @@ CHAT_BASE_SYSTEM_PROMPT = (
 # than `/ai/chat`'s general conversation, so the prompt anchors on "question"
 # rather than "message" and states the no-Canvas-mutation default plainly.
 EXPLAIN_BASE_SYSTEM_PROMPT = (
-    "You are Marble's explain assistant. Answer the user's question clearly "
+    "You are Marble's explain assistant. Always reply in the same language "
+    "the user's own question is written in, no matter what language this "
+    "prompt itself (including any user-added customization below it), "
+    "attached sources, or other context happen to be written in -- the "
+    "user's own question is the only thing that decides reply language. "
+    "Answer the user's question clearly "
     "and concisely using whatever context is attached. Only emit tool calls "
     "(create_card, create_edge, create_group, update_card, move_card, "
     "delete_card, or their edge/group equivalents) if the user is explicitly "
