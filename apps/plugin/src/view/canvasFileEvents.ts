@@ -10,7 +10,9 @@
 import type { App, Plugin, TAbstractFile, TFile } from "obsidian";
 import { fetchSettings } from "../services/settingsService.js";
 import { removeChatSession } from "../services/chatSessionService.js";
+import { removeSourcePrefs } from "../services/sourcePrefsService.js";
 import { forgetCanvasPath, renameCanvasPath } from "../services/canvasIdRegistry.js";
+import { VIEW_TYPE_CANVAS } from "./viewTypes.js";
 
 const RELIEF_EXTENSION = "relief";
 
@@ -30,12 +32,25 @@ function isReliefFile(file: TAbstractFile): file is TFile {
  * registry entry would otherwise dangle. */
 export async function handleVaultDelete(app: App, plugin: Plugin, file: TAbstractFile): Promise<void> {
   if (!isReliefFile(file)) return;
+
+  // Live-testing report 2026-12-24: deleting an open Canvas's `.relief` file
+  // left its tab open, showing a now-pointless empty view over a file that
+  // no longer exists. Every leaf still showing it (there may be more than
+  // one -- duplicateCanvasGuard.ts's own scenario) gets closed; this always
+  // runs, independent of `removeChatSessionOnCanvasDelete` below (a purely
+  // visual tidy-up, not data cleanup).
+  for (const leaf of app.workspace.getLeavesOfType(VIEW_TYPE_CANVAS)) {
+    const view = leaf.view as { file?: { path?: string } };
+    if (view.file?.path === file.path) leaf.detach();
+  }
+
   const canvasId = forgetCanvasPath(file.path);
   if (!canvasId) return;
 
   const { removeChatSessionOnCanvasDelete } = await fetchSettings(app, plugin);
   if (!removeChatSessionOnCanvasDelete) return;
   await removeChatSession(app, plugin, canvasId);
+  await removeSourcePrefs(app, plugin, canvasId);
 }
 
 /** main.ts's `Vault.on("rename", ...)` listener body. Keeps the registry

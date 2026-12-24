@@ -295,4 +295,78 @@ describe("ChatMessages", () => {
       });
     });
   });
+
+  describe("grouping consecutive tool-call summaries (live-testing report 2026-12-24)", () => {
+    function toolCallMessage(id: string, content: string): ChatMessage {
+      return { id, role: "assistant", content, createdAt: "2026-01-01T00:00:00.000Z", toolCallSummary: true };
+    }
+
+    it("renders a lone tool-call summary exactly like any other message, not grouped", async () => {
+      await withContainer(async (container, root) => {
+        const messages = [toolCallMessage("tc-1", "Created card: Photosynthesis")];
+        await renderMessages(container, root, storeWithMessages(messages));
+
+        expect(container.querySelectorAll(".marble-chat-message")).toHaveLength(1);
+        expect(container.querySelector('[data-message-id="tc-1"]')).not.toBeNull();
+        expect(container.querySelector(".marble-chat-message--tool-call-summary-group")).toBeNull();
+      });
+    });
+
+    it("collapses 2+ consecutive tool-call summaries into one group with a single role label and Copy button", async () => {
+      await withContainer(async (container, root) => {
+        const messages = [
+          toolCallMessage("tc-1", "Created card: Photosynthesis"),
+          toolCallMessage("tc-2", "Created card: Respiration"),
+          toolCallMessage("tc-3", "Created edge: RELATED_TO"),
+        ];
+        await renderMessages(container, root, storeWithMessages(messages));
+
+        const groups = container.querySelectorAll(".marble-chat-message--tool-call-summary-group");
+        expect(groups).toHaveLength(1);
+        expect(groups[0].querySelectorAll(".marble-chat-message__role")).toHaveLength(1);
+        expect(groups[0].querySelectorAll(".marble-chat-message__copy")).toHaveLength(1);
+        for (const id of ["tc-1", "tc-2", "tc-3"]) {
+          expect(groups[0].querySelector(`[data-message-id="${id}"]`)).not.toBeNull();
+        }
+      });
+    });
+
+    it("the group's Copy button copies every line, newline-joined", async () => {
+      const writeText = vi.fn().mockResolvedValue(undefined);
+      vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
+
+      await withContainer(async (container, root) => {
+        const messages = [
+          toolCallMessage("tc-1", "Created card: Photosynthesis"),
+          toolCallMessage("tc-2", "Created card: Respiration"),
+        ];
+        await renderMessages(container, root, storeWithMessages(messages));
+
+        const button = container.querySelector<HTMLButtonElement>(
+          ".marble-chat-message--tool-call-summary-group .marble-chat-message__copy",
+        );
+        await act(async () => button!.click());
+
+        expect(writeText).toHaveBeenCalledWith("Created card: Photosynthesis\nCreated card: Respiration");
+      });
+
+      vi.unstubAllGlobals();
+    });
+
+    it("a real conversational message between two tool-call runs splits them into separate groups", async () => {
+      await withContainer(async (container, root) => {
+        const messages: ChatMessage[] = [
+          toolCallMessage("tc-1", "Created card: Photosynthesis"),
+          toolCallMessage("tc-2", "Created card: Respiration"),
+          { id: "a-1", role: "assistant", content: "Anything else?", createdAt: "2026-01-01T00:00:01.000Z" },
+          toolCallMessage("tc-3", "Created card: Osmosis"),
+          toolCallMessage("tc-4", "Created card: Diffusion"),
+        ];
+        await renderMessages(container, root, storeWithMessages(messages));
+
+        expect(container.querySelectorAll(".marble-chat-message--tool-call-summary-group")).toHaveLength(2);
+        expect(container.querySelector('[data-message-id="a-1"]')).not.toBeNull();
+      });
+    });
+  });
 });

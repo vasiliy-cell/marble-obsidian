@@ -42,8 +42,8 @@ import {
   addKnowledgeSource,
   fetchKnowledgeSources,
   removeKnowledgeSource,
-  setGlobalKnowledgeEnabledInSettings,
-  setSourceEnabledInSettings,
+  setGlobalKnowledgeEnabledInPrefs,
+  setSourceEnabledInPrefs,
 } from "../services/sourcesService.js";
 import { buildReviewQueue, createEmptyGradeCounts, gradeCard, type Grade } from "../services/reviewEngine.js";
 import { applyToolCall, startPendingCanvas } from "../services/pendingCanvas.js";
@@ -328,15 +328,15 @@ export function removeContextPill(store: AppStore, pillId: string): void {
 
 /**
  * Loads the Knowledge Panel's persistent sources (CHAT-005, docs/client/
- * Chat.md "Knowledge Panel"): the backend's source list (API-004) layered
- * with client-local enabled/disabled + Global Knowledge state
- * (services/sourcesService.ts). Sources are user-scoped, not per-canvas —
- * unlike `loadChatSessionIntoStore`, this doesn't need re-running on a
- * canvas switch, only once per view open.
+ * Chat.md "Knowledge Panel"): the backend's vault-wide source list (API-004)
+ * layered with `canvasId`'s own per-Canvas enabled/disabled + Global
+ * Knowledge state (services/sourcesService.ts). Per-Canvas as of project-
+ * owner decision 2026-12-24 — same "re-run on every canvas switch" need as
+ * `loadChatSessionIntoStore`, not a one-time-per-view-open load anymore.
  */
-export async function loadSourcesIntoStore(store: AppStore, app: App, plugin: Plugin): Promise<void> {
+export async function loadSourcesIntoStore(store: AppStore, app: App, plugin: Plugin, canvasId: string | null): Promise<void> {
   try {
-    const { sources, globalKnowledgeEnabled } = await fetchKnowledgeSources(app, plugin);
+    const { sources, globalKnowledgeEnabled } = await fetchKnowledgeSources(app, plugin, canvasId);
     store.setState({ sources: { items: sources, globalKnowledgeEnabled, authRequired: false } });
   } catch (err) {
     if (!isAuthFailure(err)) throw err;
@@ -373,7 +373,7 @@ function isAuthFailure(err: unknown): boolean {
 export async function addSource(store: AppStore, app: App, plugin: Plugin, input: AddSourceInput): Promise<string> {
   const canvasId = store.getState().canvas?.id ?? null;
   const { id } = await addKnowledgeSource(app, plugin, input, canvasId);
-  await loadSourcesIntoStore(store, app, plugin);
+  await loadSourcesIntoStore(store, app, plugin, canvasId);
   return id;
 }
 
@@ -387,23 +387,29 @@ export async function removeSource(store: AppStore, app: App, plugin: Plugin, so
   store.setState({ sources: { ...sources, items: sources.items.filter((item) => item.id !== sourceId) } });
 }
 
-/** Disable/enable a source (docs/client/Chat.md: "disabling takes the source
- * out of AI context but keeps it in the panel, so re-enabling later is one
- * click"). Client-local only (settings.json via services/sourcesService.ts)
- * — persisted so it survives a reload. */
+/** Disable/enable a source for the current Canvas (docs/client/Chat.md:
+ * "disabling takes the source out of AI context but keeps it in the panel,
+ * so re-enabling later is one click"). Per-Canvas, client-local only
+ * (storage/sourcePrefs.ts via services/sourcesService.ts) — persisted so it
+ * survives a reload, but never affects any other Canvas. No-ops with no open
+ * Canvas (nothing to scope the preference to). */
 export async function setSourceEnabled(store: AppStore, app: App, plugin: Plugin, sourceId: string, enabled: boolean): Promise<void> {
-  await setSourceEnabledInSettings(app, plugin, sourceId, enabled);
+  const canvasId = store.getState().canvas?.id;
+  if (!canvasId) return;
+  await setSourceEnabledInPrefs(app, plugin, canvasId, sourceId, enabled);
   const { sources } = store.getState();
   store.setState({
     sources: { ...sources, items: sources.items.map((item) => (item.id === sourceId ? { ...item, enabled } : item)) },
   });
 }
 
-/** Global Knowledge toggle (docs/client/Chat.md: "the LLM's own pretrained
- * knowledge ... toggles like any source"). Client-local only, same as
- * `setSourceEnabled`. */
+/** Global Knowledge toggle for the current Canvas (docs/client/Chat.md: "the
+ * LLM's own pretrained knowledge ... toggles like any source"). Per-Canvas,
+ * client-local only, same as `setSourceEnabled`. */
 export async function setGlobalKnowledgeEnabled(store: AppStore, app: App, plugin: Plugin, enabled: boolean): Promise<void> {
-  await setGlobalKnowledgeEnabledInSettings(app, plugin, enabled);
+  const canvasId = store.getState().canvas?.id;
+  if (!canvasId) return;
+  await setGlobalKnowledgeEnabledInPrefs(app, plugin, canvasId, enabled);
   const { sources } = store.getState();
   store.setState({ sources: { ...sources, globalKnowledgeEnabled: enabled } });
 }

@@ -55,15 +55,15 @@ describe("settingsService", () => {
     const { app, plugin } = fakeApp(".obsidian/plugins/marble");
     await saveSettings(app, plugin, createDefaultSettings());
 
-    // Simulates another sanctioned caller (e.g. sourcesService.ts persisting
-    // disabledSourceIds) writing while the Settings tab (already holding an
-    // older in-memory snapshot) saves an unrelated field.
-    await saveSettings(app, plugin, { ...createDefaultSettings(), disabledSourceIds: ["src-1"] });
+    // Simulates another sanctioned caller (e.g. localServerBootstrap.ts
+    // recording requirementsHash) writing while the Settings tab (already
+    // holding an older in-memory snapshot) saves an unrelated field.
+    await saveSettings(app, plugin, { ...createDefaultSettings(), requirementsHash: "abc123" });
     await updateSettings(app, plugin, { reduceMotion: true });
 
     await expect(fetchSettings(app, plugin)).resolves.toEqual({
       ...createDefaultSettings(),
-      disabledSourceIds: ["src-1"],
+      requirementsHash: "abc123",
       reduceMotion: true,
     });
   });

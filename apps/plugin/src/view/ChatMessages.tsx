@@ -137,15 +137,84 @@ function ChatMessageItem({ message }: { message: ChatMessage }): React.JSX.Eleme
   );
 }
 
+/** A single Canvas operation within a grouped tool-call summary block
+ * (`ToolCallSummaryGroup` below) -- compact: no repeated role label, no
+ * per-line Copy button (the whole group shares one). */
+function ToolCallSummaryLine({ message }: { message: ChatMessage }): React.JSX.Element {
+  return (
+    <div className="marble-chat-message__tool-call-line" data-message-id={message.id}>
+      {message.content}
+    </div>
+  );
+}
+
+/** Live-testing report 2026-12-24: a large generation's "Created card: ...",
+ * "Updated card: ...", etc. summaries (one per Canvas operation,
+ * `toolCallSummary: true`, `state/actions.ts`'s `summarizeToolCall`) could
+ * number in the dozens, each rendered as its own full role-label + content +
+ * Copy-button block -- for a 16-card generation, that's most of the chat
+ * panel filled with an operation log rather than conversation. Two or more
+ * *consecutive* such entries render as one block instead: a single role
+ * label, each operation as a compact line, and one Copy button for the
+ * whole group (copies every line, newline-joined). A lone tool-call summary
+ * (never grouped with a neighbor) still renders exactly like any other
+ * message -- this only collapses the specific case that was actually
+ * crowding the panel. */
+function ToolCallSummaryGroup({ messages }: { messages: ChatMessage[] }): React.JSX.Element {
+  const combined = messages.map((message) => message.content).join("\n");
+  return (
+    <div className="marble-chat-message marble-chat-message--tool-call-summary-group" data-message-group-ids={messages.map((message) => message.id).join(",")}>
+      <div className="marble-chat-message__role">{ROLE_LABELS.assistant}</div>
+      <div className="marble-chat-message__tool-call-lines" style={CONTENT_STYLE}>
+        {messages.map((message) => (
+          <ToolCallSummaryLine key={message.id} message={message} />
+        ))}
+      </div>
+      <ChatMessageCopyButton content={combined} />
+    </div>
+  );
+}
+
+type RenderGroup = { kind: "single"; message: ChatMessage } | { kind: "tool-calls"; messages: ChatMessage[] };
+
+/** Runs of 2+ consecutive `toolCallSummary` messages collapse into one
+ * `"tool-calls"` group; everything else (including a lone, ungrouped
+ * tool-call summary) stays `"single"`, rendered exactly as before. */
+function groupMessages(messages: ChatMessage[]): RenderGroup[] {
+  const groups: RenderGroup[] = [];
+  for (const message of messages) {
+    const last = groups[groups.length - 1];
+    if (message.toolCallSummary && last?.kind === "tool-calls") {
+      last.messages.push(message);
+    } else if (message.toolCallSummary) {
+      groups.push({ kind: "tool-calls", messages: [message] });
+    } else {
+      groups.push({ kind: "single", message });
+    }
+  }
+  return groups.flatMap((group) =>
+    group.kind === "tool-calls" && group.messages.length === 1
+      ? [{ kind: "single" as const, message: group.messages[0] }]
+      : [group],
+  );
+}
+
 export function ChatMessages(): React.JSX.Element {
   const messages = useAppState((state) => state.chat.messages);
   const hasThinkingIndicator = messages.some((message) => message.role === "thinking" && message.content.length === 0);
+  const visible = messages.filter(
+    (message) => !(hasThinkingIndicator && message.role === "assistant" && message.streaming && !message.content),
+  );
 
   return (
     <div className="marble-chat-messages">
-      {messages.filter((message) => !(hasThinkingIndicator && message.role === "assistant" && message.streaming && !message.content)).map((message) => (
-        <ChatMessageItem key={message.id} message={message} />
-      ))}
+      {groupMessages(visible).map((group) =>
+        group.kind === "single" ? (
+          <ChatMessageItem key={group.message.id} message={group.message} />
+        ) : (
+          <ToolCallSummaryGroup key={group.messages[0].id} messages={group.messages} />
+        ),
+      )}
     </div>
   );
 }

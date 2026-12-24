@@ -240,6 +240,29 @@ EXPLAIN_BASE_SYSTEM_PROMPT = (
     "test."
 )
 
+# Live-testing report 2026-12-24 (recurring ~every-other-turn, confirmed via
+# a live transcript where the very first reply to an English message came
+# back in Russian): `CHAT_BASE_SYSTEM_PROMPT`/`EXPLAIN_BASE_SYSTEM_PROMPT`'s
+# own language-mirroring instruction, placed at the *start* of the system
+# prompt, was unreliable whenever `systemPromptOverride` (a user's own
+# `system_prompt.md`, `docs/storage/Storage.md`) is non-trivial and in a
+# different language -- `prompt_builder.build_prompt` appends overrides
+# *after* the base prompt, so the override becomes the last text before
+# generation and sometimes wins by recency. Passed as `generation.chat`'s
+# `language_reminder` (prompt_builder.py's own doc comment explains the
+# positional-weight reasoning) so it's restated *after* the override instead
+# of only competing with it from the start.
+_LANGUAGE_REPLY_REMINDER = (
+    "Reminder, restated here because it's the single most-violated rule in "
+    "this prompt: your reply's language is decided ONLY by the language of "
+    "the user's own current message/question (sent separately, after this "
+    "whole system prompt) -- never by the language of this system prompt, "
+    "any custom instructions a user added above this line, attached "
+    "sources, or prior conversation history. If everything above this line "
+    "is in one language and the user's current message is in a different "
+    "one, reply in the user's message's language, not this prompt's."
+)
+
 
 # API-009: every /ai/* generation endpoint actually responds `text/event-
 # stream` (`StreamingResponse` below), never `application/json` -- without
@@ -548,6 +571,7 @@ def ai_chat(
             query=body.message,
             owner_id=user.id,
             cards=cards,
+            language_reminder=_LANGUAGE_REPLY_REMINDER if body.systemPromptOverride else "",
         )
     except EmbeddingError as exc:
         log_generation_failure(
@@ -608,6 +632,7 @@ def ai_explain(
             query=body.question,
             owner_id=user.id,
             cards=cards,
+            language_reminder=_LANGUAGE_REPLY_REMINDER if body.systemPromptOverride else "",
         )
     except EmbeddingError as exc:
         log_generation_failure(

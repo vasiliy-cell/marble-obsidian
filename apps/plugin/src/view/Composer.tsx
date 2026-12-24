@@ -64,13 +64,23 @@ function localContextFor(state: AppState): PillContext[] {
  * so a plain positional `.slice(0, -1)` would drop the *placeholder*
  * instead and leak this turn's own message into history; filtering first
  * means the last *remaining* user/assistant entry is reliably this turn's
- * own message, regardless of how many non-conversation entries follow it). */
+ * own message, regardless of how many non-conversation entries follow it).
+ *
+ * `toolCallSummary` entries ("Created card: ...", "Updated card: ...", one
+ * per Canvas operation the last generation made) are excluded too — live-
+ * testing report 2026-12-24: a large generation can produce 20-30+ of
+ * these, which used to crowd out *every* real user/assistant turn in the
+ * window (burning the whole 10-message budget on an operation log a later
+ * turn gains nothing from re-reading) and inflate every subsequent
+ * request's token cost for no benefit. They're never useful conversational
+ * context on their own -- what they describe is already visible as real
+ * Canvas state in Canvas Context, the same request's own context channel. */
 const HISTORY_WINDOW_SIZE = 10;
 
 function historyFor(messages: ChatMessage[]): { role: "user" | "assistant"; content: string }[] {
   return messages
     .filter((entry): entry is ChatMessage & { role: "user" | "assistant" } => {
-      return entry.role === "user" || entry.role === "assistant";
+      return (entry.role === "user" || entry.role === "assistant") && !entry.toolCallSummary;
     })
     .slice(0, -1)
     .slice(-HISTORY_WINDOW_SIZE)

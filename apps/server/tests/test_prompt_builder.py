@@ -58,6 +58,32 @@ def test_only_requested_contexts_appear_in_user_prompt():
     prompt = build_prompt(base_system_prompt="BASE", context=context, request="req")
     assert "Canvas Context" in prompt.user_prompt
     assert "Source Context" not in prompt.user_prompt
+
+
+def test_language_reminder_appended_after_user_overrides():
+    """Live-testing report 2026-12-24: a language-mirroring instruction only
+    at the *start* of the system prompt was unreliably overridden whenever
+    `user_overrides` (e.g. a non-English `system_prompt.md`) followed it --
+    `language_reminder` restates it *last*, after the overrides, so it has
+    the same positional weight instead of losing to recency by default."""
+    prompt = build_prompt(
+        base_system_prompt="BASE reply in English.",
+        user_overrides="Пиши карточки покороче.",
+        language_reminder="Reminder: reply in the user's own language.",
+        request="req",
+    )
+
+    assert prompt.system_prompt == (
+        "BASE reply in English.\n\nПиши карточки покороче.\n\nReminder: reply in the user's own language."
+    )
+    overrides_pos = prompt.system_prompt.index("покороче")
+    reminder_pos = prompt.system_prompt.index("Reminder")
+    assert overrides_pos < reminder_pos
+
+
+def test_no_language_reminder_omits_it_from_system_prompt():
+    prompt = build_prompt(base_system_prompt="BASE", user_overrides="Custom.", request="req")
+    assert prompt.system_prompt == "BASE\n\nCustom."
     assert "Learning Context" not in prompt.user_prompt
     assert "Local Context" not in prompt.user_prompt
 

@@ -61,7 +61,12 @@ Vault/
     chats/
       networking.chat.json
       machine-learning.chat.json
+    source-prefs/
+      networking.sources.json
+      machine-learning.sources.json
 ```
+
+`source-prefs/*.sources.json` holds each Canvas's own enabled/disabled source ids and Global Knowledge toggle (`client/Chat.md`, "Knowledge Panel") — one file per Canvas, same scope as `chats/*.chat.json`, since which persistent sources are *active* for a given Canvas is per-Canvas even though the underlying source list itself (upload, chunks, embeddings) stays vault-wide on the backend.
 
 ### settings.json
 

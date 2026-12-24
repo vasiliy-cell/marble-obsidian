@@ -33,3 +33,17 @@ export function forgetCanvasPath(path: string): string | undefined {
   canvasIdByPath.delete(path);
   return canvasId;
 }
+
+/** The path already registered as holding `canvasId`, if any (services/
+ * canvasIdCollisionGuard.ts: two distinct `.relief` files must never share
+ * one id — everything client-local keyed by canvas id, chat session,
+ * source prefs, Pending-crash-recovery, would otherwise bleed between them).
+ * `undefined` both when no path holds this id yet and when `canvasId` simply
+ * isn't registered at all — same "unknown" meaning either way for this
+ * lookup's one caller. */
+export function findPathClaimingId(canvasId: string): string | undefined {
+  for (const [path, id] of canvasIdByPath) {
+    if (id === canvasId) return path;
+  }
+  return undefined;
+}

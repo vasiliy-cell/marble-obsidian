@@ -581,6 +581,43 @@ describe("Composer (CHAT-008)", () => {
     });
   });
 
+  it("excludes toolCallSummary entries from `history`, so they never burn the window or inflate request cost (live-testing report 2026-12-24)", async () => {
+    await withContainer(async (container, root) => {
+      const { app, plugin } = fakeObsidianEnv();
+      await saveSettings(app, plugin, createDefaultSettings());
+      const priorMessages = [
+        { id: "u1", role: "user" as const, content: "generate notes", createdAt: "2026-01-01T00:00:00.000Z" },
+        ...Array.from({ length: 20 }, (_, i) => ({
+          id: `tc-${i}`,
+          role: "assistant" as const,
+          content: `Created card: fact ${i}`,
+          createdAt: `2026-01-01T00:01:${String(i).padStart(2, "0")}.000Z`,
+          toolCallSummary: true,
+        })),
+        { id: "a1", role: "assistant" as const, content: "Done.", createdAt: "2026-01-01T00:02:00.000Z" },
+      ];
+      const store = createAppStore({
+        ...createInitialAppState(),
+        chat: { messages: priorMessages, pills: [], model: null, effort: null },
+      });
+      const fetchMock = stubFetch(() => new Response(new ReadableStream({ start: (c) => c.close() }), { status: 200 }));
+      await renderComposer(container, root, store, app, plugin);
+
+      await act(async () => setTextareaValue(input(container), "a follow-up question"));
+      await act(async () => submit(container));
+      await flushMicrotasks();
+
+      const [, init] = aiRequest(fetchMock);
+      const body = JSON.parse(init.body as string);
+      expect(body.history).toEqual([
+        { role: "user", content: "generate notes" },
+        { role: "assistant", content: "Done." },
+      ]);
+
+      vi.unstubAllGlobals();
+    });
+  });
+
   it("sends an empty `history` array for the first message in a conversation", async () => {
     await withContainer(async (container, root) => {
       const { app, plugin } = fakeObsidianEnv();

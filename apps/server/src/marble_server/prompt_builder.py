@@ -74,14 +74,28 @@ def build_prompt(
     user_overrides: str = "",
     context: Optional[BuiltContext] = None,
     history: Optional[list[ConversationTurn]] = None,
+    language_reminder: str = "",
 ) -> Prompt:
     """Combine base + overrides + context + history into the final Prompt.
 
     Pure assembly: given the same inputs this always returns the same
-    output, and nothing here queries a database or vector store."""
+    output, and nothing here queries a database or vector store.
+
+    `language_reminder`, when given, is appended *after* `user_overrides` --
+    live-testing report (2026-12-24, recurring ~every-other-turn): a
+    language-mirroring instruction placed only at the *start* of
+    `base_system_prompt` was reliably overridden whenever `user_overrides`
+    (e.g. a Russian-language `system_prompt.md`) was non-trivial, since it
+    then became the *last* text before generation -- the same recency
+    concern `generation.py`'s own `_FORCED_TOOL_USE_RETRY_SUFFIX` is built
+    around for a different reliability problem. Restating the instruction
+    here, after everything else, gives it the same positional weight as
+    whatever it's competing with instead of losing by default."""
     system_prompt = base_system_prompt
     if user_overrides:
         system_prompt = f"{base_system_prompt}\n\n{user_overrides}"
+    if language_reminder:
+        system_prompt = f"{system_prompt}\n\n{language_reminder}"
 
     parts = [
         text for text in (_format_context(context or BuiltContext()), _format_history(history or [])) if text

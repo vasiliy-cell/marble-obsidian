@@ -107,6 +107,7 @@ import { canvasToRelief } from "../storage/relief.js";
 import { createEmptyGradeCounts, Rating } from "../services/reviewEngine.js";
 import { getCardLearning, hydrateCardLearning, setCardLearning } from "./learning.js";
 import { createDefaultSettings, saveSettings } from "../storage/settings.js";
+import { saveSourcePrefs } from "../storage/sourcePrefs.js";
 import * as layoutEngine from "../services/layoutEngine.js";
 
 // CLIENT-211: `autoArrangeCanvas` now wraps its layout computation in
@@ -794,7 +795,7 @@ describe("loadSourcesIntoStore / removeSource / setSourceEnabled / setGlobalKnow
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, json: async () => SOURCE_LIST_RESPONSE }));
     const store = createAppStore();
 
-    await loadSourcesIntoStore(store, app, plugin);
+    await loadSourcesIntoStore(store, app, plugin, "canvas-1");
 
     expect(store.getState().sources).toEqual({
       globalKnowledgeEnabled: true,
@@ -813,10 +814,12 @@ describe("loadSourcesIntoStore / removeSource / setSourceEnabled / setGlobalKnow
     await saveSettings(app, plugin, createDefaultSettings());
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, json: async () => SOURCE_LIST_RESPONSE }));
     const store = createAppStore();
-    await loadSourcesIntoStore(store, app, plugin);
+    await loadSourcesIntoStore(store, app, plugin, "canvas-1");
 
     // Switching the loaded Chat Session (a different canvas's conversation)
-    // resets chat.pills (CHAT-004) but must never touch sources.
+    // resets chat.pills (CHAT-004) but must never touch sources on its own —
+    // CanvasView.tsx's own onLoadFile is what re-runs loadSourcesIntoStore
+    // for the new canvas, a separate call this one doesn't make.
     await loadChatSessionIntoStore(store, app, plugin, "canvas-b");
 
     expect(store.getState().sources.items).toHaveLength(2);
@@ -833,7 +836,7 @@ describe("loadSourcesIntoStore / removeSource / setSourceEnabled / setGlobalKnow
       .mockResolvedValueOnce({ ok: true, status: 204 });
     vi.stubGlobal("fetch", fetchMock);
     const store = createAppStore();
-    await loadSourcesIntoStore(store, app, plugin);
+    await loadSourcesIntoStore(store, app, plugin, "canvas-1");
 
     await removeSource(store, app, plugin, "src-1");
 
@@ -842,12 +845,12 @@ describe("loadSourcesIntoStore / removeSource / setSourceEnabled / setGlobalKnow
     vi.unstubAllGlobals();
   });
 
-  it("setSourceEnabled(false) marks a source disabled without removing it from the panel", async () => {
+  it("setSourceEnabled(false) marks a source disabled without removing it from the panel, scoped to this Canvas", async () => {
     const { app, plugin } = fakeChatApp(".obsidian/plugins/marble");
     await saveSettings(app, plugin, createDefaultSettings());
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, json: async () => SOURCE_LIST_RESPONSE }));
-    const store = createAppStore();
-    await loadSourcesIntoStore(store, app, plugin);
+    const store = createAppStore({ ...createInitialAppState(), canvas: canvasFixture() });
+    await loadSourcesIntoStore(store, app, plugin, "canvas-1");
 
     await setSourceEnabled(store, app, plugin, "src-1", false);
 
@@ -855,20 +858,32 @@ describe("loadSourcesIntoStore / removeSource / setSourceEnabled / setGlobalKnow
     expect(store.getState().sources.items.find((item) => item.id === "src-1")?.enabled).toBe(false);
     vi.unstubAllGlobals();
 
-    // Persisted (settings.json), so a fresh load still shows it disabled.
+    // Persisted (storage/sourcePrefs.ts, per this Canvas's own id), so a
+    // fresh load of the SAME Canvas still shows it disabled.
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, json: async () => SOURCE_LIST_RESPONSE }));
-    const reloaded = createAppStore();
-    await loadSourcesIntoStore(reloaded, app, plugin);
+    const reloaded = createAppStore({ ...createInitialAppState(), canvas: canvasFixture() });
+    await loadSourcesIntoStore(reloaded, app, plugin, "canvas-1");
     expect(reloaded.getState().sources.items.find((item) => item.id === "src-1")?.enabled).toBe(false);
+    vi.unstubAllGlobals();
+
+    // ...but a DIFFERENT Canvas never sees it disabled (project-owner
+    // decision 2026-12-24, live-testing report: this used to be one
+    // vault-wide list, so disabling a source on one Canvas disabled it on
+    // every other Canvas too, including a brand-new one).
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, json: async () => SOURCE_LIST_RESPONSE }));
+    const otherCanvas = createAppStore();
+    await loadSourcesIntoStore(otherCanvas, app, plugin, "canvas-2");
+    expect(otherCanvas.getState().sources.items.find((item) => item.id === "src-1")?.enabled).toBe(true);
     vi.unstubAllGlobals();
   });
 
   it("setSourceEnabled(true) re-enables a previously disabled source (one click)", async () => {
     const { app, plugin } = fakeChatApp(".obsidian/plugins/marble");
-    await saveSettings(app, plugin, { ...createDefaultSettings(), disabledSourceIds: ["src-1"] });
+    await saveSettings(app, plugin, createDefaultSettings());
+    await saveSourcePrefs(app, plugin, "canvas-1", { disabledSourceIds: ["src-1"], globalKnowledgeEnabled: true });
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, json: async () => SOURCE_LIST_RESPONSE }));
-    const store = createAppStore();
-    await loadSourcesIntoStore(store, app, plugin);
+    const store = createAppStore({ ...createInitialAppState(), canvas: canvasFixture() });
+    await loadSourcesIntoStore(store, app, plugin, "canvas-1");
     expect(store.getState().sources.items.find((item) => item.id === "src-1")?.enabled).toBe(false);
 
     await setSourceEnabled(store, app, plugin, "src-1", true);
@@ -881,8 +896,8 @@ describe("loadSourcesIntoStore / removeSource / setSourceEnabled / setGlobalKnow
     const { app, plugin } = fakeChatApp(".obsidian/plugins/marble");
     await saveSettings(app, plugin, createDefaultSettings());
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, json: async () => SOURCE_LIST_RESPONSE }));
-    const store = createAppStore();
-    await loadSourcesIntoStore(store, app, plugin);
+    const store = createAppStore({ ...createInitialAppState(), canvas: canvasFixture() });
+    await loadSourcesIntoStore(store, app, plugin, "canvas-1");
 
     expect(activeKnowledgeSourceIds(store.getState().sources)).toEqual(["src-1", "src-2"]);
 
@@ -895,12 +910,12 @@ describe("loadSourcesIntoStore / removeSource / setSourceEnabled / setGlobalKnow
     vi.unstubAllGlobals();
   });
 
-  it("setGlobalKnowledgeEnabled toggles sources.globalKnowledgeEnabled and persists it (acceptance: 'Global Knowledge toggle changes request behavior')", async () => {
+  it("setGlobalKnowledgeEnabled toggles sources.globalKnowledgeEnabled and persists it, scoped to this Canvas", async () => {
     const { app, plugin } = fakeChatApp(".obsidian/plugins/marble");
     await saveSettings(app, plugin, createDefaultSettings());
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, json: async () => [] }));
-    const store = createAppStore();
-    await loadSourcesIntoStore(store, app, plugin);
+    const store = createAppStore({ ...createInitialAppState(), canvas: canvasFixture() });
+    await loadSourcesIntoStore(store, app, plugin, "canvas-1");
     expect(store.getState().sources.globalKnowledgeEnabled).toBe(true);
 
     await setGlobalKnowledgeEnabled(store, app, plugin, false);
@@ -908,8 +923,8 @@ describe("loadSourcesIntoStore / removeSource / setSourceEnabled / setGlobalKnow
     vi.unstubAllGlobals();
 
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, json: async () => [] }));
-    const reloaded = createAppStore();
-    await loadSourcesIntoStore(reloaded, app, plugin);
+    const reloaded = createAppStore({ ...createInitialAppState(), canvas: canvasFixture() });
+    await loadSourcesIntoStore(reloaded, app, plugin, "canvas-1");
     expect(reloaded.getState().sources.globalKnowledgeEnabled).toBe(false);
     vi.unstubAllGlobals();
   });
@@ -921,7 +936,7 @@ describe("loadSourcesIntoStore / removeSource / setSourceEnabled / setGlobalKnow
     vi.stubGlobal("fetch", fetchMock);
     const store = createAppStore();
 
-    await loadSourcesIntoStore(store, app, plugin);
+    await loadSourcesIntoStore(store, app, plugin, "canvas-1");
 
     expect(store.getState().sources).toEqual({
       globalKnowledgeEnabled: true,
@@ -950,7 +965,7 @@ describe("loadSourcesIntoStore / removeSource / setSourceEnabled / setGlobalKnow
       },
     });
 
-    await loadSourcesIntoStore(store, app, plugin);
+    await loadSourcesIntoStore(store, app, plugin, "canvas-1");
 
     expect(store.getState().sources.authRequired).toBe(true);
     expect(store.getState().sources.items).toHaveLength(1); // stale list left alone, not cleared
@@ -963,7 +978,7 @@ describe("loadSourcesIntoStore / removeSource / setSourceEnabled / setGlobalKnow
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: false, status: 500 }));
     const store = createAppStore();
 
-    await expect(loadSourcesIntoStore(store, app, plugin)).rejects.toThrow("500");
+    await expect(loadSourcesIntoStore(store, app, plugin, "canvas-1")).rejects.toThrow("500");
     expect(store.getState().sources.authRequired).toBe(false);
     vi.unstubAllGlobals();
   });
@@ -979,13 +994,13 @@ describe("addSource (CHAT-007)", () => {
       .mockResolvedValueOnce({ ok: true, json: async () => ({ id: "src-9", status: "processing" }) })
       .mockResolvedValueOnce({ ok: true, json: async () => SOURCE_LIST_RESPONSE });
     vi.stubGlobal("fetch", fetchMock);
-    const store = createAppStore();
+    const store = createAppStore({ ...createInitialAppState(), canvas: canvasFixture() });
 
     await addSource(store, app, plugin, { kind: "url", url: "https://example.com/article" });
 
     const [uploadUrl, uploadInit] = fetchMock.mock.calls[0] as [string, RequestInit];
     expect(uploadUrl).toContain("/sources/url");
-    expect(JSON.parse(uploadInit.body as string)).toEqual({ url: "https://example.com/article" });
+    expect(JSON.parse(uploadInit.body as string)).toEqual({ url: "https://example.com/article", canvasId: "canvas-1" });
     expect(store.getState().sources.items.map((item) => item.id)).toEqual(["src-1", "src-2"]);
 
     vi.unstubAllGlobals();

@@ -1,13 +1,15 @@
-import { describe, expect, it } from "vitest";
-import type { App, Plugin, TFile, TFolder } from "obsidian";
+import { describe, expect, it, vi } from "vitest";
+import type { App, Plugin, TFile, TFolder, WorkspaceLeaf } from "obsidian";
 import { handleVaultDelete, handleVaultRename } from "./canvasFileEvents.js";
 import { rememberCanvasId } from "../services/canvasIdRegistry.js";
 import { saveSettings, createDefaultSettings } from "../storage/settings.js";
 import { saveChatSession } from "../storage/chatSession.js";
 
 /** Minimal in-memory stand-in for Obsidian's Vault adapter API — mirrors
- * storage/chatSession.test.ts's `fakeApp`. */
-function fakeApp(pluginDir: string) {
+ * storage/chatSession.test.ts's `fakeApp`. `leaves` defaults to none open
+ * (every pre-existing test here never had an open Canvas leaf to begin
+ * with); pass real leaves to exercise the tab-closing behavior below. */
+function fakeApp(pluginDir: string, leaves: WorkspaceLeaf[] = []) {
   const disk = new Map<string, string>();
   const dirs = new Set<string>();
 
@@ -33,11 +35,18 @@ function fakeApp(pluginDir: string) {
         },
       },
     },
+    workspace: {
+      getLeavesOfType: () => leaves,
+    },
   } as unknown as App;
 
   const plugin = { manifest: { dir: pluginDir } } as unknown as Plugin;
 
   return { app, plugin, disk };
+}
+
+function fakeLeaf(filePath: string): WorkspaceLeaf {
+  return { view: { file: { path: filePath } }, detach: vi.fn() } as unknown as WorkspaceLeaf;
 }
 
 const reliefFile = (path: string): TFile => ({ path, extension: "relief" }) as TFile;
@@ -91,6 +100,35 @@ describe("handleVaultDelete (CHAT-012)", () => {
     await saveSettings(app, plugin, { ...createDefaultSettings(), removeChatSessionOnCanvasDelete: true });
 
     await expect(handleVaultDelete(app, plugin, folder("Marble"))).resolves.not.toThrow();
+  });
+
+  it("closes the leaf still showing the deleted .relief file (live-testing report 2026-12-24)", async () => {
+    const leaf = fakeLeaf("Physics.relief");
+    const { app, plugin } = fakeApp(".obsidian/plugins/marble", [leaf]);
+
+    await handleVaultDelete(app, plugin, reliefFile("Physics.relief"));
+
+    expect(leaf.detach).toHaveBeenCalledOnce();
+  });
+
+  it("closes every leaf showing the deleted file when it's open in more than one tab", async () => {
+    const leafA = fakeLeaf("Physics.relief");
+    const leafB = fakeLeaf("Physics.relief");
+    const { app, plugin } = fakeApp(".obsidian/plugins/marble", [leafA, leafB]);
+
+    await handleVaultDelete(app, plugin, reliefFile("Physics.relief"));
+
+    expect(leafA.detach).toHaveBeenCalledOnce();
+    expect(leafB.detach).toHaveBeenCalledOnce();
+  });
+
+  it("leaves an unrelated open leaf alone", async () => {
+    const otherLeaf = fakeLeaf("Chemistry.relief");
+    const { app, plugin } = fakeApp(".obsidian/plugins/marble", [otherLeaf]);
+
+    await handleVaultDelete(app, plugin, reliefFile("Physics.relief"));
+
+    expect(otherLeaf.detach).not.toHaveBeenCalled();
   });
 });
 

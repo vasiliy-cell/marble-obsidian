@@ -25,6 +25,11 @@ function fakeApp() {
         disk.set(path, data);
         return { path } as TFile;
       },
+      adapter: {
+        async exists(path: string): Promise<boolean> {
+          return disk.has(path);
+        },
+      },
     },
     workspace: {
       getLeavesOfType: () => leaves,
@@ -40,16 +45,16 @@ function fakeApp() {
 }
 
 describe("findAvailableCanvasPath", () => {
-  it("picks 'Untitled.relief' at the vault root when nothing collides", () => {
+  it("picks 'Untitled.relief' at the vault root when nothing collides", async () => {
     const { app } = fakeApp();
 
-    expect(findAvailableCanvasPath(app, "")).toBe("Untitled.relief");
+    await expect(findAvailableCanvasPath(app, "")).resolves.toBe("Untitled.relief");
   });
 
-  it("scopes the path to the given folder", () => {
+  it("scopes the path to the given folder", async () => {
     const { app } = fakeApp();
 
-    expect(findAvailableCanvasPath(app, "Physics")).toBe("Physics/Untitled.relief");
+    await expect(findAvailableCanvasPath(app, "Physics")).resolves.toBe("Physics/Untitled.relief");
   });
 
   it("appends an incrementing suffix until it finds a free name", async () => {
@@ -57,7 +62,21 @@ describe("findAvailableCanvasPath", () => {
     await app.vault.create("Untitled.relief", "{}");
     await app.vault.create("Untitled 1.relief", "{}");
 
-    expect(findAvailableCanvasPath(app, "")).toBe("Untitled 2.relief");
+    await expect(findAvailableCanvasPath(app, "")).resolves.toBe("Untitled 2.relief");
+  });
+
+  it("treats a path the in-memory index misses, but the real adapter confirms exists, as taken (live-testing incident 2026-12-24)", async () => {
+    // Simulates a stale vault index: the real file is on disk (the adapter,
+    // a direct filesystem check, sees it) but `getAbstractFileByPath` (the
+    // cached in-memory index) doesn't know about it yet.
+    const app = {
+      vault: {
+        getAbstractFileByPath: () => null,
+        adapter: { async exists(path: string): Promise<boolean> { return path === "Untitled.relief"; } },
+      },
+    } as unknown as App;
+
+    await expect(findAvailableCanvasPath(app, "")).resolves.toBe("Untitled 1.relief");
   });
 });
 

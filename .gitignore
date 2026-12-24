@@ -20,3 +20,4 @@ apps/plugin/styles.css
 apps/plugin/server/
 
 .DS_Store
+.claude/settings.local.json

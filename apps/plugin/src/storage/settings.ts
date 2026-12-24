@@ -27,18 +27,6 @@ export interface PluginSettings {
    * purged (docs/data-model/Learning.md, "Disabling and re-enabling
    * review"). MVP default is 2 days. */
   reviewGraceDays: number;
-  /** Ids of Knowledge Panel sources the user has disabled (docs/client/
-   * Chat.md, "Knowledge Panel": "disabling takes the source out of AI
-   * context but keeps it in the panel"). Client-local — no backend PATCH
-   * endpoint exists for source status (docs/backend/API.md's Source API),
-   * so this is the only record of it (CHAT-005). Stored as an exclusion
-   * list rather than a per-id enabled map so a newly-added source needs no
-   * entry here to default to enabled. */
-  disabledSourceIds: string[];
-  /** Global Knowledge toggle — the LLM's own pretrained knowledge, on by
-   * default (docs/client/Chat.md, "Knowledge Panel": "When on, the AI may
-   * use it in addition to the sources"; CHAT-005). */
-  globalKnowledgeEnabled: boolean;
   /** Backend base URL (docs/storage/Storage.md, settings.json: "API
    * endpoint"). Every api/client.ts call takes this as an explicit `baseUrl`
    * parameter rather than reading settings itself (docs/client/Client.md:
@@ -155,8 +143,6 @@ export function createDefaultSettings(): PluginSettings {
   return {
     defaultReviewMode: true,
     reviewGraceDays: 2,
-    disabledSourceIds: [],
-    globalKnowledgeEnabled: true,
     apiBaseUrl: API_BASE_URL,
     provider: "",
     model: null,

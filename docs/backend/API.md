@@ -71,11 +71,11 @@ All endpoints are versioned under `/api/v1/...`; breaking changes introduce `/ap
 
 **POST /sources/url**
 ```json
-{ "url": "https://..." }
+{ "url": "https://...", "canvasId": "..." }
 ```
 Backend: download → extract article → chunk → embed (`backend/RAG.md`).
 
-**GET /sources** → `[{ "id": "...", "title": "...", "type": "url" }]`
+**GET /sources?canvas_id=...** → `[{ "id": "...", "title": "...", "type": "url" }]` — **revised, project-owner decision 2026-12-24** (live-testing report: a source added from one Canvas appeared in every other Canvas's own Knowledge Panel): every source belongs to exactly one Canvas, the one it was added from (`canvasId` recorded in its `metadata` at creation, both endpoints above), and this list is filtered to that Canvas alone. `canvas_id` omitted returns `[]`, not every source for the user — there is no vault-wide listing anymore.
 
 **DELETE /sources/:id** — removes the source from future retrieval (drops chunks + embeddings). Does **not** modify the Canvas; existing cards remain untouched (`data-model/Source.md`).
 

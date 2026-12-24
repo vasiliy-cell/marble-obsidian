@@ -1474,6 +1474,69 @@ def test_chat_assembles_base_plus_user_override_into_the_system_prompt(client):
     assert "Keep replies under two sentences." in system_prompt
 
 
+def test_chat_restates_the_language_reminder_after_a_user_override(client):
+    """Live-testing report 2026-12-24: a language-mirroring instruction only
+    at the *start* of the system prompt was unreliably overridden by a
+    non-trivial `systemPromptOverride` that followed it -- the reminder must
+    come *after* the override, not just once at the start."""
+    http, _ = client
+    token = _register(http)
+    provider = _use_chat_provider([TextDelta(text="Hi!")])
+
+    response = http.post(
+        "/api/v1/ai/chat",
+        json={
+            "message": "Hello",
+            "contexts": [],
+            "systemPromptOverride": "Пиши карточки покороче.",
+        },
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert response.status_code == 200
+    system_prompt = provider.calls[0]["system_prompt"]
+    override_pos = system_prompt.index("покороче")
+    reminder_pos = system_prompt.rindex("own current message")
+    assert override_pos < reminder_pos
+
+
+def test_chat_omits_the_language_reminder_when_no_override_is_sent(client):
+    http, _ = client
+    token = _register(http)
+    provider = _use_chat_provider([TextDelta(text="Hi!")])
+
+    response = http.post(
+        "/api/v1/ai/chat",
+        json={"message": "Hello", "contexts": []},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert response.status_code == 200
+    assert "own current message" not in provider.calls[0]["system_prompt"]
+
+
+def test_explain_restates_the_language_reminder_after_a_user_override(client):
+    http, _ = client
+    token = _register(http)
+    provider = _use_chat_provider([TextDelta(text="Hi!")])
+
+    response = http.post(
+        "/api/v1/ai/explain",
+        json={
+            "question": "What is this?",
+            "contexts": [],
+            "systemPromptOverride": "Пиши карточки покороче.",
+        },
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert response.status_code == 200
+    system_prompt = provider.calls[0]["system_prompt"]
+    override_pos = system_prompt.index("покороче")
+    reminder_pos = system_prompt.rindex("own current message")
+    assert override_pos < reminder_pos
+
+
 def test_explain_rejects_missing_token(client):
     http, _ = client
     response = http.post("/api/v1/ai/explain", json={"question": "Explain TCP"})

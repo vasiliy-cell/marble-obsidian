@@ -6,8 +6,25 @@ import { KnowledgePanel } from "./KnowledgePanel.js";
 import { createAppStore, type AppStore } from "../state/appStore.js";
 import { createInitialAppState } from "../state/types.js";
 import { AppStoreProvider, ObsidianProvider } from "../state/context.js";
-import { createDefaultSettings, loadSettings, saveSettings } from "../storage/settings.js";
+import type { Canvas } from "@marble/types";
+import { createDefaultSettings, saveSettings } from "../storage/settings.js";
+import { loadSourcePrefs } from "../storage/sourcePrefs.js";
 import { loadSourcesIntoStore } from "../state/actions.js";
+
+function canvasFixture(): Canvas {
+  return {
+    id: "canvas-1",
+    title: "Physics",
+    cards: [],
+    edges: [],
+    groups: [],
+    notes: [],
+    sources: [],
+    viewport: { zoom: 1, pan: { x: 0, y: 0 } },
+    createdAt: "2026-01-01T00:00:00.000Z",
+    updatedAt: "2026-01-01T00:00:00.000Z",
+  };
+}
 
 // AddSourceModal.tsx imports Obsidian's real `Modal` class as a value, which
 // doesn't resolve under vitest (see KnowledgePanel.tsx's comment on the `+`
@@ -46,6 +63,7 @@ function fakeObsidianEnv(pluginDir = ".obsidian/plugins/marble"): { app: App; pl
         async write(path: string, data: string): Promise<void> {
           disk.set(path, data);
         },
+        async mkdir(): Promise<void> {},
       },
     },
   } as unknown as App;
@@ -68,6 +86,7 @@ function renderPanel(container: HTMLElement, root: Root, store: AppStore, app: A
 function storeWithSources(): AppStore {
   return createAppStore({
     ...createInitialAppState(),
+    canvas: canvasFixture(),
     sources: {
       globalKnowledgeEnabled: true,
       items: [
@@ -162,14 +181,14 @@ describe("KnowledgePanel (CHAT-005)", () => {
 
       expect(container.querySelectorAll(".marble-knowledge-source")).toHaveLength(2);
       expect(store.getState().sources.items.find((s) => s.id === "src-1")?.enabled).toBe(false);
-      await expect(loadSettings(app, plugin)).resolves.toMatchObject({ disabledSourceIds: ["src-1"] });
+      await expect(loadSourcePrefs(app, plugin, "canvas-1")).resolves.toMatchObject({ disabledSourceIds: ["src-1"] });
     });
   });
 
   it("re-checking a disabled source's checkbox re-enables it", async () => {
     await withContainer(async (container, root) => {
       const { app, plugin } = fakeObsidianEnv();
-      await saveSettings(app, plugin, { ...createDefaultSettings(), disabledSourceIds: ["src-2"] });
+      await saveSettings(app, plugin, createDefaultSettings());
       const store = storeWithSources();
       await renderPanel(container, root, store, app, plugin);
 
@@ -181,7 +200,7 @@ describe("KnowledgePanel (CHAT-005)", () => {
       });
 
       expect(store.getState().sources.items.find((s) => s.id === "src-2")?.enabled).toBe(true);
-      await expect(loadSettings(app, plugin)).resolves.toMatchObject({ disabledSourceIds: [] });
+      await expect(loadSourcePrefs(app, plugin, "canvas-1")).resolves.toMatchObject({ disabledSourceIds: [] });
     });
   });
 
@@ -248,7 +267,7 @@ describe("KnowledgePanel (CHAT-005)", () => {
       });
 
       expect(store.getState().sources.globalKnowledgeEnabled).toBe(false);
-      await expect(loadSettings(app, plugin)).resolves.toMatchObject({ globalKnowledgeEnabled: false });
+      await expect(loadSourcePrefs(app, plugin, "canvas-1")).resolves.toMatchObject({ globalKnowledgeEnabled: false });
     });
   });
 
@@ -285,7 +304,7 @@ describe("KnowledgePanel (CHAT-005)", () => {
       await renderPanel(container, root, store, app, plugin);
 
       await act(async () => {
-        await loadSourcesIntoStore(store, app, plugin);
+        await loadSourcesIntoStore(store, app, plugin, null);
       });
 
       expect(container.querySelector(".marble-knowledge-panel__login-prompt")).toBeNull();

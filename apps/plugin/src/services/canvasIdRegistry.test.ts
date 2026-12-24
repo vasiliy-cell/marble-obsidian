@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { forgetCanvasPath, rememberCanvasId, renameCanvasPath } from "./canvasIdRegistry.js";
+import { findPathClaimingId, forgetCanvasPath, rememberCanvasId, renameCanvasPath } from "./canvasIdRegistry.js";
 
 describe("canvasIdRegistry (CHAT-012)", () => {
   it("forgets and returns a remembered canvas id", () => {
@@ -28,5 +28,14 @@ describe("canvasIdRegistry (CHAT-012)", () => {
   it("renaming an untracked path is a no-op, not an error", () => {
     expect(() => renameCanvasPath("Untracked.relief", "StillUntracked.relief")).not.toThrow();
     expect(forgetCanvasPath("StillUntracked.relief")).toBeUndefined();
+  });
+
+  it("findPathClaimingId finds the path already registered for an id", () => {
+    rememberCanvasId("Biology.relief", "canvas-4");
+    expect(findPathClaimingId("canvas-4")).toBe("Biology.relief");
+  });
+
+  it("findPathClaimingId returns undefined for an id nothing has claimed", () => {
+    expect(findPathClaimingId("canvas-never-registered")).toBeUndefined();
   });
 });

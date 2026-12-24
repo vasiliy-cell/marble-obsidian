@@ -116,8 +116,8 @@ export interface SourceListItem {
 /** GET /sources (docs/backend/API.md, "Source API"; CHAT-005's Knowledge
  * Panel lists every persistent source the current user owns — not scoped to
  * a canvas, matching Chat.md's "these stay active across all conversations"). */
-export async function listSources(token: string | null, baseUrl: string = API_BASE_URL): Promise<SourceListItem[]> {
-  const res = await authorizedFetch(`${baseUrl}${API_V1_PREFIX}/sources`, token);
+export async function listSources(canvasId: string, token: string | null, baseUrl: string = API_BASE_URL): Promise<SourceListItem[]> {
+  const res = await authorizedFetch(`${baseUrl}${API_V1_PREFIX}/sources?canvas_id=${encodeURIComponent(canvasId)}`, token);
   if (!res.ok) {
     throw new Error(`GET /sources returned ${res.status}`);
   }
@@ -187,13 +187,14 @@ export async function updateSourceContent(
  * download → extract article → chunk → embed". */
 export async function uploadUrlSource(
   url: string,
+  canvasId: string,
   token: string | null,
   baseUrl: string = API_BASE_URL,
 ): Promise<UploadSourceResponse> {
   const res = await authorizedFetch(`${baseUrl}${API_V1_PREFIX}/sources/url`, token, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ url }),
+    body: JSON.stringify({ url, canvasId }),
   });
   if (!res.ok) {
     throw new Error(await readErrorMessage(res, `POST /sources/url returned ${res.status}`));

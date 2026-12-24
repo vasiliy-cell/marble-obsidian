@@ -28,9 +28,15 @@ def create_source(
     return source
 
 
-def list_sources_for_owner(session: Session, owner_id: int) -> list[Source]:
+def list_sources_for_owner_and_canvas(session: Session, owner_id: int, canvas_id: str) -> list[Source]:
+    """A Canvas's own sources only (`docs/data-model/Source.md`: project-owner
+    decision 2026-12-24 -- a source belongs to exactly one Canvas, the one it
+    was added from, and must never appear in any other Canvas's Knowledge
+    Panel). Filtered in Python rather than a JSON SQL operator -- `metadata`
+    is a bare JSON column with no index on it, and per-user source counts at
+    this project's current scale don't make that a real concern."""
     stmt = select(Source).where(Source.owner_id == owner_id).order_by(Source.created_at)
-    return list(session.scalars(stmt))
+    return [source for source in session.scalars(stmt) if (source.source_metadata or {}).get("canvasId") == canvas_id]
 
 
 def first_chunk_text_by_source(session: Session, source_ids: list[int]) -> dict[int, str]:

@@ -53,6 +53,7 @@ def _build_prompt(
     local: Optional[dict[str, Any]],
     full_snapshot_max_cards: int,
     full_read_max_chunks: int,
+    language_reminder: str = "",
 ) -> Prompt:
     context = build_context(
         contexts,
@@ -72,6 +73,7 @@ def _build_prompt(
         user_overrides=user_overrides,
         context=context,
         history=history,
+        language_reminder=language_reminder,
     )
 
 
@@ -93,6 +95,7 @@ def generate(
     full_snapshot_max_cards: int = FULL_SNAPSHOT_MAX_CARDS_DEFAULT,
     full_read_max_chunks: int = FULL_READ_MAX_CHUNKS_DEFAULT,
     tool_schemas: list[dict] = CANONICAL_TOOL_SCHEMAS,
+    language_reminder: str = "",
 ) -> list[ToolCall]:
     """Run one single-pass generation and return the ordered tool calls it
     produced.
@@ -119,6 +122,7 @@ def generate(
         local=local,
         full_snapshot_max_cards=full_snapshot_max_cards,
         full_read_max_chunks=full_read_max_chunks,
+        language_reminder=language_reminder,
     )
     return provider.generate_tool_calls(
         system_prompt=prompt.system_prompt,
@@ -162,6 +166,7 @@ def chat(
     full_snapshot_max_cards: int = FULL_SNAPSHOT_MAX_CARDS_DEFAULT,
     full_read_max_chunks: int = FULL_READ_MAX_CHUNKS_DEFAULT,
     tool_schemas: list[dict] = CANONICAL_TOOL_SCHEMAS,
+    language_reminder: str = "",
 ) -> Iterator[ReplyItem]:
     """Run one single-pass chat turn and yield the ordered `TextDelta`/
     `ToolCall` stream it produced (`docs/backend/AI.md`, "Chat: interleaved
@@ -218,6 +223,7 @@ def chat(
         local=local,
         full_snapshot_max_cards=full_snapshot_max_cards,
         full_read_max_chunks=full_read_max_chunks,
+        language_reminder=language_reminder,
     )
     return _run_with_narration_retry(provider, prompt, tool_schemas)
 

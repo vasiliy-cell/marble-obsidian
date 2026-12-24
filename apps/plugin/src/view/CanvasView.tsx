@@ -28,7 +28,10 @@ import type { PluginDatabase } from "../services/dbService.js";
 import { fetchSettings } from "../services/settingsService.js";
 import { persistCanvasSync } from "../services/canvasService.js";
 import { rememberCanvasId } from "../services/canvasIdRegistry.js";
+import { resolveCanvasIdCollision } from "../services/canvasIdCollisionGuard.js";
+import { wireTitleRename } from "./titleRename.js";
 import { syncNoteSourceContent } from "../services/sourcesService.js";
+import { findOtherLeavesWithSameFile } from "./duplicateCanvasGuard.js";
 import { CanvasRoot } from "./CanvasRoot.js";
 import { isEditableTarget } from "./canvasCommands.js";
 import { registerUnloadFlush } from "./unloadFlush.js";
@@ -140,18 +143,6 @@ export class CanvasView extends FileView {
         </AppStoreProvider>
       </StrictMode>,
     );
-    // Sources are user-scoped, not per-canvas (unlike loadCanvasIntoStore/
-    // loadChatSessionIntoStore, which need a specific file) — load once here
-    // rather than per `openFile`. Never blocks initial render. A missing/
-    // invalid token doesn't reach this `.catch` at all — `loadSourcesIntoStore`
-    // (state/actions.ts, CLIENT-042) handles that itself by setting
-    // `sources.authRequired`, which KnowledgePanel.tsx renders as a login
-    // prompt instead of a silent empty panel. Any other failure (offline,
-    // 5xx) still lands here and is swallowed, leaving the Knowledge Panel
-    // empty rather than crashing the view (docs/client/Client.md, "Error
-    // isolation").
-    void loadSourcesIntoStore(this.store, this.app, this.plugin).catch(() => {});
-
     // CLIENT-190 (docs/data-model/NoteNode.md, "File lifecycle": "Renamed:
     // the NoteNode follows the rename"). Registered per-view (via `View`'s
     // own `Component.registerEvent`, so it's automatically unregistered on
@@ -193,6 +184,17 @@ export class CanvasView extends FileView {
         this.noteSourceSync?.notifyFileModified(file.path);
       }),
     );
+
+    // Live-testing report 2026-12-24: clicking the header title (titleRename.ts's
+    // own doc comment: Obsidian's native click-to-rename only applies to
+    // MarkdownView, never a custom FileView like this one) did nothing. The
+    // title element lives in the leaf's header chrome, a sibling of this
+    // view's own `containerEl`, not inside it -- already present by the time
+    // `onOpen` runs (the header is set up when the leaf itself is, before
+    // the view's own lifecycle). A no-op, not an error, if Obsidian's own
+    // header markup ever changes shape and this selector stops matching.
+    const titleEl = this.containerEl.parentElement?.querySelector<HTMLElement>(".view-header-title");
+    if (titleEl) this.register(wireTitleRename(titleEl, this.app, () => this.file));
   }
 
   async onClose(): Promise<void> {
@@ -243,6 +245,29 @@ export class CanvasView extends FileView {
    * canvasFileEvents.ts at the Plugin level, not per-view.
    */
   async onLoadFile(file: TFile): Promise<void> {
+    // Live-testing report 2026-12-24 (duplicateCanvasGuard.ts's own doc
+    // comment): opening the same Canvas in two leaves at once has no
+    // conflict detection in the autosave path below, so a stale tab can
+    // silently clobber real content the other tab just wrote. Can't be
+    // prevented here, only warned about loudly -- a persistent (duration 0)
+    // Notice rather than one that auto-dismisses, since missing it means
+    // silently losing work later.
+    const duplicates = findOtherLeavesWithSameFile(this.app, this.leaf, file.path);
+    if (duplicates.length > 0) {
+      const { showErrorNotice } = await import("./notice.js");
+      showErrorNotice(
+        `Marble: "${file.basename}" is already open in another tab. Editing it in both at once can silently lose content — close one of them.`,
+        0,
+      );
+    }
+
+    // Live-testing report 2026-12-24 (canvasIdCollisionGuard.ts's own doc
+    // comment): must run before `loadCanvasIntoStore` below -- that call is
+    // exactly what recovers a Pending Canvas, chat session, and source prefs
+    // by this file's embedded canvas id, so a collision has to be resolved
+    // (and persisted) first, or this load would inherit another file's state.
+    await resolveCanvasIdCollision(this.app, file);
+
     const { reviewGraceDays } = await fetchSettings(this.app, this.plugin);
     await loadCanvasIntoStore(this.store, this.app, file, this.database, reviewGraceDays);
     if (this.database) attachCanvasPersistence(this.store, this.database);
@@ -263,6 +288,16 @@ export class CanvasView extends FileView {
         saveChatSessionFromStore(this.store, this.app, this.plugin, canvasId),
       );
     }
+    // Per-Canvas as of project-owner decision 2026-12-24 (live-testing
+    // report: a source enabled on one Canvas stayed enabled on every other
+    // one, including a brand-new Canvas) — re-run on every file switch, same
+    // as `loadChatSessionIntoStore` above, not a one-time view-open load
+    // anymore. Never blocks the Canvas from opening; failure modes are
+    // `loadSourcesIntoStore`'s own concern (state/actions.ts, CLIENT-042: an
+    // auth failure sets `sources.authRequired` instead of throwing, anything
+    // else is swallowed here, leaving the Knowledge Panel empty rather than
+    // crashing the view, docs/client/Client.md "Error isolation").
+    void loadSourcesIntoStore(this.store, this.app, this.plugin, canvasId ?? null).catch(() => {});
 
     // CLIENT-197 (docs/data-model/NoteNode.md, acceptance: "Opening a canvas
     // with a NoteNode whose file is newer than its last-synced timestamp

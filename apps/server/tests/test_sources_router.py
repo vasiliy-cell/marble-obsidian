@@ -261,7 +261,7 @@ def test_list_sources_returns_uploaded_sources_with_title(client):
         headers=headers,
     )
 
-    response = http.get("/api/v1/sources", headers=headers)
+    response = http.get("/api/v1/sources", params={"canvas_id": "canvas-1"}, headers=headers)
     assert response.status_code == 200
     body = response.json()
     assert len(body) == 1
@@ -282,10 +282,32 @@ def test_list_sources_scoped_to_owner(client):
     )
 
     response = http.get(
-        "/api/v1/sources", headers={"Authorization": f"Bearer {token_b}"}
+        "/api/v1/sources", params={"canvas_id": "canvas-1"}, headers={"Authorization": f"Bearer {token_b}"}
     )
     assert response.status_code == 200
     assert response.json() == []
+
+
+def test_list_sources_scoped_to_canvas(client):
+    """Project-owner decision 2026-12-24 (live-testing report: a source
+    added from one Canvas appeared in every other Canvas's own Knowledge
+    Panel): two Canvases belonging to the SAME owner must never see each
+    other's sources."""
+    http, _ = client
+    token = _register(http)
+    headers = {"Authorization": f"Bearer {token}"}
+
+    http.post(
+        "/api/v1/sources/upload",
+        json={"canvasId": "canvas-1", "type": "text", "content": "canvas 1's own source"},
+        headers=headers,
+    )
+
+    canvas_1 = http.get("/api/v1/sources", params={"canvas_id": "canvas-1"}, headers=headers)
+    canvas_2 = http.get("/api/v1/sources", params={"canvas_id": "canvas-2"}, headers=headers)
+
+    assert len(canvas_1.json()) == 1
+    assert canvas_2.json() == []
 
 
 def test_delete_source_rejects_missing_token(client):
@@ -356,7 +378,7 @@ def test_delete_source_removes_chunks_and_embeddings_but_not_other_data(client):
 
         assert session.query(User).count() == 1
 
-    listing = http.get("/api/v1/sources", headers=headers)
+    listing = http.get("/api/v1/sources", params={"canvas_id": "canvas-1"}, headers=headers)
     assert listing.json() == []
 
 
@@ -526,7 +548,7 @@ def test_update_content_returns_502_and_keeps_old_content_when_embedding_fails(
 def test_url_source_rejects_missing_token(client):
     http, _ = client
     response = http.post(
-        "/api/v1/sources/url", json={"url": "https://example.com/article"}
+        "/api/v1/sources/url", json={"url": "https://example.com/article", "canvasId": "canvas-1"}
     )
     assert response.status_code == 401
 
@@ -538,7 +560,7 @@ def test_url_source_rejects_non_public_url(mock_is_public_url, client):
 
     response = http.post(
         "/api/v1/sources/url",
-        json={"url": "https://169.254.169.254/latest/meta-data/"},
+        json={"url": "https://169.254.169.254/latest/meta-data/", "canvasId": "canvas-1"},
         headers={"Authorization": f"Bearer {token}"},
     )
 
@@ -560,7 +582,7 @@ def test_url_source_creates_source_and_ingests_chunks(
 
     response = http.post(
         "/api/v1/sources/url",
-        json={"url": "https://example.com/article"},
+        json={"url": "https://example.com/article", "canvasId": "canvas-1"},
         headers={"Authorization": f"Bearer {token}"},
     )
 
@@ -575,7 +597,7 @@ def test_url_source_creates_source_and_ingests_chunks(
         assert source is not None
         assert source.type == "URL"
         assert source.status == "ready"
-        assert source.source_metadata == {"url": "https://example.com/article"}
+        assert source.source_metadata == {"url": "https://example.com/article", "canvasId": "canvas-1"}
 
         chunks = session.query(Chunk).filter(Chunk.source_id == source_id).all()
         assert len(chunks) == 1
@@ -587,7 +609,7 @@ def test_url_source_creates_source_and_ingests_chunks(
         assert len(embeddings) == 1
 
     listing = http.get(
-        "/api/v1/sources", headers={"Authorization": f"Bearer {token}"}
+        "/api/v1/sources", params={"canvas_id": "canvas-1"}, headers={"Authorization": f"Bearer {token}"}
     )
     assert listing.json()[0]["type"] == "URL"
 
@@ -603,7 +625,7 @@ def test_url_source_returns_400_and_creates_no_row_on_fetch_failure(
 
     response = http.post(
         "/api/v1/sources/url",
-        json={"url": "https://unreachable.example/article"},
+        json={"url": "https://unreachable.example/article", "canvasId": "canvas-1"},
         headers={"Authorization": f"Bearer {token}"},
     )
 
@@ -623,7 +645,7 @@ def test_url_source_scopes_created_source_to_owner(
 
     response = http.post(
         "/api/v1/sources/url",
-        json={"url": "https://example.com/article"},
+        json={"url": "https://example.com/article", "canvasId": "canvas-1"},
         headers={"Authorization": f"Bearer {token_a}"},
     )
     source_id = int(response.json()["id"])

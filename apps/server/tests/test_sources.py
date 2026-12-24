@@ -11,7 +11,7 @@ from marble_server.sources import (
     create_source,
     delete_source_for_owner,
     first_chunk_text_by_source,
-    list_sources_for_owner,
+    list_sources_for_owner_and_canvas,
 )
 from marble_server.vector_store import store_embedded_chunks
 
@@ -45,7 +45,7 @@ def test_sources_persist_across_connections(tmp_path, monkeypatch):
             session,
             owner_id=owner.id,
             type="URL",
-            metadata={"url": "https://example.com"},
+            metadata={"url": "https://example.com", "canvasId": "canvas-1"},
             status="pending",
         )
         owner_id = owner.id
@@ -54,12 +54,12 @@ def test_sources_persist_across_connections(tmp_path, monkeypatch):
     # persisted, not just visible within the writing session.
     reopened_engine = sa.create_engine(db_url)
     with sessionmaker(bind=reopened_engine)() as session:
-        sources = list_sources_for_owner(session, owner_id=owner_id)
+        sources = list_sources_for_owner_and_canvas(session, owner_id=owner_id, canvas_id="canvas-1")
 
     assert len(sources) == 1
     assert sources[0].type == "URL"
     assert sources[0].status == "pending"
-    assert sources[0].source_metadata == {"url": "https://example.com"}
+    assert sources[0].source_metadata == {"url": "https://example.com", "canvasId": "canvas-1"}
 
 
 def test_list_sources_scoped_per_user(tmp_path, monkeypatch):
@@ -71,17 +71,41 @@ def test_list_sources_scoped_per_user(tmp_path, monkeypatch):
         owner_a = _make_user(session, "a@example.com")
         owner_b = _make_user(session, "b@example.com")
 
-        create_source(session, owner_id=owner_a.id, type="TEXT")
-        create_source(session, owner_id=owner_a.id, type="MARKDOWN")
-        create_source(session, owner_id=owner_b.id, type="URL")
+        create_source(session, owner_id=owner_a.id, type="TEXT", metadata={"canvasId": "canvas-a"})
+        create_source(session, owner_id=owner_a.id, type="MARKDOWN", metadata={"canvasId": "canvas-a"})
+        create_source(session, owner_id=owner_b.id, type="URL", metadata={"canvasId": "canvas-b"})
 
-        a_sources = list_sources_for_owner(session, owner_id=owner_a.id)
-        b_sources = list_sources_for_owner(session, owner_id=owner_b.id)
+        a_sources = list_sources_for_owner_and_canvas(session, owner_id=owner_a.id, canvas_id="canvas-a")
+        b_sources = list_sources_for_owner_and_canvas(session, owner_id=owner_b.id, canvas_id="canvas-b")
 
     assert {s.type for s in a_sources} == {"TEXT", "MARKDOWN"}
     assert all(s.owner_id == owner_a.id for s in a_sources)
     assert [s.type for s in b_sources] == ["URL"]
     assert all(s.owner_id == owner_b.id for s in b_sources)
+
+
+def test_list_sources_scoped_per_canvas(tmp_path, monkeypatch):
+    """Project-owner decision 2026-12-24 (live-testing report: a source
+    added from one Canvas appeared in every other Canvas's own Knowledge
+    Panel): two Canvases belonging to the SAME owner must never see each
+    other's sources."""
+    db_url = f"sqlite:///{tmp_path / 'sources_list_per_canvas.db'}"
+    _migrate(db_url, monkeypatch)
+
+    engine = sa.create_engine(db_url)
+    with sessionmaker(bind=engine)() as session:
+        owner = _make_user(session, "owner@example.com")
+
+        create_source(session, owner_id=owner.id, type="TEXT", metadata={"canvasId": "canvas-1"})
+        create_source(session, owner_id=owner.id, type="URL", metadata={"canvasId": "canvas-2"})
+
+        canvas_1_sources = list_sources_for_owner_and_canvas(session, owner_id=owner.id, canvas_id="canvas-1")
+        canvas_2_sources = list_sources_for_owner_and_canvas(session, owner_id=owner.id, canvas_id="canvas-2")
+        canvas_3_sources = list_sources_for_owner_and_canvas(session, owner_id=owner.id, canvas_id="canvas-3")
+
+    assert [s.type for s in canvas_1_sources] == ["TEXT"]
+    assert [s.type for s in canvas_2_sources] == ["URL"]
+    assert canvas_3_sources == []
 
 
 def test_first_chunk_text_by_source(tmp_path, monkeypatch):
@@ -144,12 +168,12 @@ def test_delete_source_scoped_to_owner(tmp_path, monkeypatch):
     with sessionmaker(bind=engine)() as session:
         owner_a = _make_user(session, "a@example.com")
         owner_b = _make_user(session, "b@example.com")
-        source = create_source(session, owner_id=owner_a.id, type="TEXT")
+        source = create_source(session, owner_id=owner_a.id, type="TEXT", metadata={"canvasId": "canvas-a"})
 
         deleted = delete_source_for_owner(session, source_id=source.id, owner_id=owner_b.id)
 
         assert deleted is False
-        assert list_sources_for_owner(session, owner_id=owner_a.id)
+        assert list_sources_for_owner_and_canvas(session, owner_id=owner_a.id, canvas_id="canvas-a")
 
 
 def test_delete_source_returns_false_for_missing_source(tmp_path, monkeypatch):

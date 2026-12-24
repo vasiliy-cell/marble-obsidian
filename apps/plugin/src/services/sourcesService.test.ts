@@ -1,12 +1,13 @@
 import { describe, expect, it, vi } from "vitest";
 import type { App, Plugin } from "obsidian";
-import { createDefaultSettings, loadSettings, saveSettings } from "../storage/settings.js";
+import { createDefaultSettings, saveSettings } from "../storage/settings.js";
+import { loadSourcePrefs, saveSourcePrefs } from "../storage/sourcePrefs.js";
 import {
   addKnowledgeSource,
   fetchKnowledgeSources,
   removeKnowledgeSource,
-  setGlobalKnowledgeEnabledInSettings,
-  setSourceEnabledInSettings,
+  setGlobalKnowledgeEnabledInPrefs,
+  setSourceEnabledInPrefs,
   syncNoteSourceContent,
 } from "./sourcesService.js";
 
@@ -28,6 +29,7 @@ function fakeApp(pluginDir: string) {
         async write(path: string, data: string): Promise<void> {
           disk.set(path, data);
         },
+        async mkdir(): Promise<void> {},
       },
     },
   } as unknown as App;
@@ -48,7 +50,7 @@ describe("sourcesService", () => {
     await saveSettings(app, plugin, { ...createDefaultSettings() });
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, json: async () => SOURCE_LIST }));
 
-    const snapshot = await fetchKnowledgeSources(app, plugin);
+    const snapshot = await fetchKnowledgeSources(app, plugin, "canvas-1");
 
     expect(snapshot.globalKnowledgeEnabled).toBe(true);
     expect(snapshot.sources).toEqual([
@@ -59,20 +61,37 @@ describe("sourcesService", () => {
     vi.unstubAllGlobals();
   });
 
-  it("fetchKnowledgeSources marks a settings-disabled source as disabled", async () => {
+  it("fetchKnowledgeSources marks a per-Canvas-disabled source as disabled, without affecting other Canvases", async () => {
     const { app, plugin } = fakeApp(".obsidian/plugins/marble");
-    await saveSettings(app, plugin, {
-      ...createDefaultSettings(),
-      disabledSourceIds: ["src-2"],
-      globalKnowledgeEnabled: false,
-    });
+    await saveSettings(app, plugin, { ...createDefaultSettings() });
+    await saveSourcePrefs(app, plugin, "canvas-1", { disabledSourceIds: ["src-2"], globalKnowledgeEnabled: false });
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, json: async () => SOURCE_LIST }));
 
-    const snapshot = await fetchKnowledgeSources(app, plugin);
+    const snapshot = await fetchKnowledgeSources(app, plugin, "canvas-1");
+    const otherCanvasSnapshot = await fetchKnowledgeSources(app, plugin, "canvas-2");
 
     expect(snapshot.globalKnowledgeEnabled).toBe(false);
     expect(snapshot.sources.find((s) => s.id === "src-1")?.enabled).toBe(true);
     expect(snapshot.sources.find((s) => s.id === "src-2")?.enabled).toBe(false);
+    // A different Canvas that never disabled anything stays fully enabled —
+    // project-owner decision 2026-12-24, live-testing report: this used to
+    // be a single vault-wide list, so disabling a source on one Canvas
+    // disabled it everywhere, including a brand-new Canvas.
+    expect(otherCanvasSnapshot.globalKnowledgeEnabled).toBe(true);
+    expect(otherCanvasSnapshot.sources.every((s) => s.enabled)).toBe(true);
+
+    vi.unstubAllGlobals();
+  });
+
+  it("fetchKnowledgeSources with no open Canvas falls back to all-enabled", async () => {
+    const { app, plugin } = fakeApp(".obsidian/plugins/marble");
+    await saveSettings(app, plugin, { ...createDefaultSettings() });
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, json: async () => SOURCE_LIST }));
+
+    const snapshot = await fetchKnowledgeSources(app, plugin, null);
+
+    expect(snapshot.globalKnowledgeEnabled).toBe(true);
+    expect(snapshot.sources.every((s) => s.enabled)).toBe(true);
 
     vi.unstubAllGlobals();
   });
@@ -83,7 +102,7 @@ describe("sourcesService", () => {
     const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: async () => [] });
     vi.stubGlobal("fetch", fetchMock);
 
-    await fetchKnowledgeSources(app, plugin);
+    await fetchKnowledgeSources(app, plugin, "canvas-1");
 
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
     expect(url).toContain("/sources");
@@ -98,20 +117,17 @@ describe("sourcesService", () => {
     const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: async () => [] });
     vi.stubGlobal("fetch", fetchMock);
 
-    await fetchKnowledgeSources(app, plugin);
+    await fetchKnowledgeSources(app, plugin, "canvas-1");
 
     const [url] = fetchMock.mock.calls[0] as [string, RequestInit];
-    expect(url).toBe("https://marble.example.com/api/v1/sources");
+    expect(url).toBe("https://marble.example.com/api/v1/sources?canvas_id=canvas-1");
 
     vi.unstubAllGlobals();
   });
 
-  it("removeKnowledgeSource calls DELETE /sources/:id and clears a leftover disabled entry", async () => {
+  it("removeKnowledgeSource calls DELETE /sources/:id", async () => {
     const { app, plugin } = fakeApp(".obsidian/plugins/marble");
-    await saveSettings(app, plugin, {
-      ...createDefaultSettings(),
-      disabledSourceIds: ["src-2"],
-    });
+    await saveSettings(app, plugin, { ...createDefaultSettings() });
     const fetchMock = vi.fn().mockResolvedValue({ ok: true, status: 204 });
     vi.stubGlobal("fetch", fetchMock);
 
@@ -120,7 +136,6 @@ describe("sourcesService", () => {
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
     expect(url).toContain("/sources/src-2");
     expect(init.method).toBe("DELETE");
-    await expect(loadSettings(app, plugin)).resolves.toMatchObject({ disabledSourceIds: [] });
 
     vi.unstubAllGlobals();
   });
@@ -135,32 +150,39 @@ describe("sourcesService", () => {
     vi.unstubAllGlobals();
   });
 
-  it("setSourceEnabledInSettings(false) adds the id to disabledSourceIds, without duplicating", async () => {
+  it("setSourceEnabledInPrefs(false) adds the id to this Canvas's disabledSourceIds, without duplicating", async () => {
     const { app, plugin } = fakeApp(".obsidian/plugins/marble");
-    await saveSettings(app, plugin, createDefaultSettings());
 
-    await setSourceEnabledInSettings(app, plugin, "src-1", false);
-    await setSourceEnabledInSettings(app, plugin, "src-1", false);
+    await setSourceEnabledInPrefs(app, plugin, "canvas-1", "src-1", false);
+    await setSourceEnabledInPrefs(app, plugin, "canvas-1", "src-1", false);
 
-    await expect(loadSettings(app, plugin)).resolves.toMatchObject({ disabledSourceIds: ["src-1"] });
+    await expect(loadSourcePrefs(app, plugin, "canvas-1")).resolves.toMatchObject({ disabledSourceIds: ["src-1"] });
   });
 
-  it("setSourceEnabledInSettings(true) removes the id from disabledSourceIds", async () => {
+  it("setSourceEnabledInPrefs(true) removes the id from this Canvas's disabledSourceIds", async () => {
     const { app, plugin } = fakeApp(".obsidian/plugins/marble");
-    await saveSettings(app, plugin, { ...createDefaultSettings(), disabledSourceIds: ["src-1", "src-2"] });
+    await saveSourcePrefs(app, plugin, "canvas-1", { disabledSourceIds: ["src-1", "src-2"], globalKnowledgeEnabled: true });
 
-    await setSourceEnabledInSettings(app, plugin, "src-1", true);
+    await setSourceEnabledInPrefs(app, plugin, "canvas-1", "src-1", true);
 
-    await expect(loadSettings(app, plugin)).resolves.toMatchObject({ disabledSourceIds: ["src-2"] });
+    await expect(loadSourcePrefs(app, plugin, "canvas-1")).resolves.toMatchObject({ disabledSourceIds: ["src-2"] });
   });
 
-  it("setGlobalKnowledgeEnabledInSettings persists the toggle", async () => {
+  it("setSourceEnabledInPrefs never touches a different Canvas's own prefs", async () => {
     const { app, plugin } = fakeApp(".obsidian/plugins/marble");
-    await saveSettings(app, plugin, createDefaultSettings());
 
-    await setGlobalKnowledgeEnabledInSettings(app, plugin, false);
+    await setSourceEnabledInPrefs(app, plugin, "canvas-1", "src-1", false);
 
-    await expect(loadSettings(app, plugin)).resolves.toMatchObject({ globalKnowledgeEnabled: false });
+    await expect(loadSourcePrefs(app, plugin, "canvas-2")).resolves.toMatchObject({ disabledSourceIds: [] });
+  });
+
+  it("setGlobalKnowledgeEnabledInPrefs persists the toggle for this Canvas only", async () => {
+    const { app, plugin } = fakeApp(".obsidian/plugins/marble");
+
+    await setGlobalKnowledgeEnabledInPrefs(app, plugin, "canvas-1", false);
+
+    await expect(loadSourcePrefs(app, plugin, "canvas-1")).resolves.toMatchObject({ globalKnowledgeEnabled: false });
+    await expect(loadSourcePrefs(app, plugin, "canvas-2")).resolves.toMatchObject({ globalKnowledgeEnabled: true });
   });
 
   describe("addKnowledgeSource (CHAT-007)", () => {
@@ -209,17 +231,31 @@ describe("sourcesService", () => {
       vi.unstubAllGlobals();
     });
 
-    it("uploads a URL source to POST /sources/url without requiring a canvasId", async () => {
+    it("uploads a URL source to POST /sources/url with the open Canvas's own id (revised 2026-12-24: URL sources are Canvas-scoped too)", async () => {
       const { app, plugin } = fakeApp(".obsidian/plugins/marble");
       await saveSettings(app, plugin, { ...createDefaultSettings() });
       const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ id: "src-9", status: "processing" }) });
       vi.stubGlobal("fetch", fetchMock);
 
-      await addKnowledgeSource(app, plugin, { kind: "url", url: "https://example.com/article" }, null);
+      await addKnowledgeSource(app, plugin, { kind: "url", url: "https://example.com/article" }, "canvas-1");
 
       const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
       expect(url).toContain("/sources/url");
-      expect(JSON.parse(init.body as string)).toEqual({ url: "https://example.com/article" });
+      expect(JSON.parse(init.body as string)).toEqual({ url: "https://example.com/article", canvasId: "canvas-1" });
+
+      vi.unstubAllGlobals();
+    });
+
+    it("rejects a URL source when no Canvas is open, without calling fetch (revised 2026-12-24)", async () => {
+      const { app, plugin } = fakeApp(".obsidian/plugins/marble");
+      await saveSettings(app, plugin, { ...createDefaultSettings() });
+      const fetchMock = vi.fn();
+      vi.stubGlobal("fetch", fetchMock);
+
+      await expect(
+        addKnowledgeSource(app, plugin, { kind: "url", url: "https://example.com/article" }, null),
+      ).rejects.toThrow("no open Canvas");
+      expect(fetchMock).not.toHaveBeenCalled();
 
       vi.unstubAllGlobals();
     });
@@ -230,7 +266,7 @@ describe("sourcesService", () => {
       const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ id: "src-9", status: "processing" }) });
       vi.stubGlobal("fetch", fetchMock);
 
-      await addKnowledgeSource(app, plugin, { kind: "url", url: "https://example.com/article" }, null);
+      await addKnowledgeSource(app, plugin, { kind: "url", url: "https://example.com/article" }, "canvas-1");
 
       const [url] = fetchMock.mock.calls[0] as [string, RequestInit];
       expect(url).toBe("https://marble.example.com/api/v1/sources/url");

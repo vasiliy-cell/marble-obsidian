@@ -8,6 +8,8 @@ Canonical definition of the Source and its Chunks.
 
 A Source is raw external information used for AI-assisted generation. It is **not** part of the Canvas — the Canvas only holds a `SourceReference` (`data-model/Canvas.md`). Sources are the input layer for retrieval; their full content and derived data live on the backend (`storage/Storage.md`, `backend/RAG.md`).
 
+**Ownership (project-owner decision 2026-12-24):** a Source belongs to exactly one Canvas — the one it was added from — recorded as a `canvasId` at creation (`backend/API.md`'s Source API). It is never shared with or visible from any other Canvas, even for the same user; `GET /sources` is always scoped by `canvas_id` (`client/Chat.md`, "Knowledge Panel").
+
 ## Structure
 
 ```ts

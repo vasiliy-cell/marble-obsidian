@@ -11,14 +11,16 @@ import { Notice } from "obsidian";
  * must not be missed inside the Chat panel's collapsed-by-default messages
  * (docs/client/Chat.md's `chatCollapsed` default) — e.g. a dead backend on
  * Generate/Improve Map. Mirrors main.ts's existing `new Notice(...)`
- * convention for review-session outcomes. */
-export function showErrorNotice(message: string): void {
-  new Notice(message);
+ * convention for review-session outcomes. `durationMs` matches Obsidian's
+ * own `Notice` constructor (`0` = stays until manually dismissed instead of
+ * auto-hiding) — omit it for the default auto-dismiss timing. */
+export function showErrorNotice(message: string, durationMs?: number): void {
+  new Notice(message, durationMs);
 }
 
 /** Generic (non-error) `Notice`, same isolation as `showErrorNotice` above —
  * used for transient progress messages (e.g. local-server bootstrap steps)
  * that aren't failures. */
-export function showNotice(message: string): void {
-  new Notice(message);
+export function showNotice(message: string, durationMs?: number): void {
+  new Notice(message, durationMs);
 }

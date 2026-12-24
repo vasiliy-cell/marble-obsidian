@@ -27,7 +27,7 @@ from marble_server.sources import (
     create_source,
     delete_source_for_owner,
     first_chunk_text_by_source,
-    list_sources_for_owner,
+    list_sources_for_owner_and_canvas,
 )
 from marble_server.url_parsing import is_public_url, parse_url_source
 from marble_server.vector_store import replace_embedded_chunks, store_embedded_chunks
@@ -161,6 +161,7 @@ def update_source_content(
 
 class UrlSourceRequest(BaseModel):
     url: str
+    canvasId: str
 
 
 @router.post("/url", response_model=UploadSourceResponse)
@@ -187,7 +188,7 @@ def ingest_url_source(
         session,
         owner_id=user.id,
         type="URL",
-        metadata={"url": body.url},
+        metadata={"url": body.url, "canvasId": body.canvasId},
         status="pending",
     )
 
@@ -219,10 +220,17 @@ def _source_title(source: Source, first_chunk_text: Optional[str]) -> str:
 
 @router.get("", response_model=list[SourceListItem])
 def list_sources(
+    canvas_id: Optional[str] = None,
     user: User = Depends(get_current_user),
     session: Session = Depends(get_db),
 ) -> list[SourceListItem]:
-    sources = list_sources_for_owner(session, owner_id=user.id)
+    # `canvas_id` omitted means "no Canvas open" (client/sourcesService.ts's
+    # own `canvasId: null` tolerance) -- nothing to show, not an error, and
+    # not the pre-2026-12-24 vault-wide list (project-owner decision: a
+    # source belongs to exactly one Canvas, never shared).
+    if canvas_id is None:
+        return []
+    sources = list_sources_for_owner_and_canvas(session, owner_id=user.id, canvas_id=canvas_id)
     first_chunks = first_chunk_text_by_source(session, [source.id for source in sources])
     return [
         SourceListItem(
