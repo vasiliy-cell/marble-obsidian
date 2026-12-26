@@ -12,7 +12,9 @@ Load sources (notes, articles, pasted text), ask the built-in chat to turn them 
 
 ## Demo
 
-<video src="https://github.com/vasiliy-cell/marble-obsidian/releases/download/1.0.2/marble-demo.mp4" controls width="100%"></video>
+[![Marble demo video](docs/media/demo-thumbnail.jpg)](https://github.com/vasiliy-cell/marble-obsidian/releases/download/1.0.2/marble-demo.mp4)
+
+Click the image to watch (opens the video directly).
 
 ## How it works
 
