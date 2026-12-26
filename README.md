@@ -10,6 +10,10 @@ Source → Knowledge Map → Learning inside the map
 
 Load sources (notes, articles, pasted text), ask the built-in chat to turn them into cards, group related ideas, and connect them with meaningful relationships — then review the same cards in place with built-in spaced repetition (SRS). The map is not just AI output to read once; it's the environment you actually study in.
 
+## Demo
+
+<video src="https://github.com/vasiliy-cell/marble-obsidian/releases/download/1.0.2/marble-demo.mp4" controls width="100%"></video>
+
 ## How it works
 
 - **Canvas** — your knowledge map lives on an interactive canvas (cards, groups, and labeled relationships), built on React Flow.
