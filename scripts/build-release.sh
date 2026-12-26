@@ -71,3 +71,14 @@ echo "Release assets ready in apps/plugin/dist/:"
 ls -la dist/
 echo
 echo "Create a GitHub Release tagged with the version printed above and attach every file in dist/ (main.js, manifest.json, styles.css, sql-wasm.wasm, server-assets.zip)."
+
+# Obsidian's Community Plugins directory validates against manifest.json at
+# the *repository root* of the default branch (docs.obsidian.md, "Submit
+# your plugin") -- it never looks inside apps/plugin/, so this monorepo
+# needs its own root-level copy kept in sync on every version bump, distinct
+# from dist/manifest.json above (which carries build-specific checksum
+# fields this one must never have -- it's read directly from source
+# control, not downloaded from a Release).
+cd ../..
+cp apps/plugin/manifest.json manifest.json
+echo "Synced the repo-root manifest.json copy Obsidian's directory reads -- remember to commit it."
