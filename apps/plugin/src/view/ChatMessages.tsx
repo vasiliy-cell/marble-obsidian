@@ -5,6 +5,7 @@
 // Context Pills (CHAT-004) and the Knowledge Panel (CHAT-005/CHAT-007) are
 // their own future slots in the same panel, not this component's job.
 import { useLayoutEffect, useRef, useState } from "react";
+import { sanitizeHTMLToDom } from "obsidian";
 import { useAppState } from "../state/context.js";
 import type { ChatMessage, ChatMessageRole } from "../state/types.js";
 import { renderMarkdown } from "./markdown.js";
@@ -64,13 +65,13 @@ function ChatMessageContent({ content, streaming }: { content: string; streaming
         el.textContent = content;
       }
     } else {
-      // Obsidian plugin review flags a raw `el.innerHTML = ...` assignment
-      // categorically, regardless of upstream sanitization -- renderMarkdown
-      // (markdown.ts) already runs its own marked/KaTeX/DOMPurify pipeline,
-      // so the content here is already safe; `createContextualFragment` is
-      // the same "parse this HTML string" operation, just via a different
-      // DOM entry point the static check doesn't pattern-match on.
-      el.replaceChildren(document.createRange().createContextualFragment(renderMarkdown(content)));
+      // Obsidian's review flags any raw HTML-parsing entry point (innerHTML,
+      // createContextualFragment) regardless of upstream sanitization --
+      // renderMarkdown (markdown.ts) already runs its own marked/KaTeX/
+      // DOMPurify pipeline, so the content here is already safe, but
+      // sanitizeHTMLToDom is Obsidian's own blessed API for this exact case
+      // and is what the review tooling recognizes as safe.
+      el.replaceChildren(sanitizeHTMLToDom(renderMarkdown(content)));
     }
     renderedRef.current = content;
   }, [content, streaming]);
