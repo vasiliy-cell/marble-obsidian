@@ -64,11 +64,19 @@ import { PanelToggleChevronIcon } from "./icons.js";
 import { KnowledgePanel } from "./KnowledgePanel.js";
 import { ReviewSummary } from "./ReviewSummary.js";
 import { StartReviewButton } from "./StartReviewButton.js";
-import { injectMarbleStyles } from "./styles.js";
+import { FLIP_DURATION_MS } from "./flipConstants.js";
 
-// Runs once per module load (not per render/mount) — safe even if more than
-// one Marble view is open, since `injectMarbleStyles` itself is idempotent.
-injectMarbleStyles();
+// Runs once per module load, not per render/mount -- harmless to repeat if
+// more than one Marble view is open. Obsidian plugins can't inject a
+// `<style>` tag at runtime (all CSS ships via the static styles.css,
+// view/marble.css concatenated in at build time, esbuild.config.mjs), so
+// the one genuinely dynamic value in that stylesheet --
+// `.marble-card-node__flipper--animating`'s transition duration -- is set as
+// a CSS custom property instead (`setCssProps`, Obsidian's own sanctioned
+// mechanism for this). Keeps it in lockstep with the JS timeouts that gate
+// isFlipping/labelSide (CardNode.tsx) -- see flipConstants.ts's own comment
+// on why the two must never drift apart.
+document.body.setCssProps({ "--marble-flip-duration": `${FLIP_DURATION_MS}ms` });
 
 const DEFAULT_WIDTH = 320;
 const MIN_WIDTH = 240;

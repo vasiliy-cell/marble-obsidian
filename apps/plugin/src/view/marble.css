@@ -1,31 +1,3 @@
-// CLIENT-072: the plugin's first real authored stylesheet, injected once as
-// a single `<style>` block scoped under `.marble-app-layout` (docs/client/
-// Chat.md, "Layout": Chat and the Knowledge Panel must read as "two
-// genuinely separate floating panels ... each with its own rounded-corner
-// container"). Every prior task styled components with scattered inline
-// `style={{...}}` props (see CardNode.tsx) — fine for per-node dynamic
-// values (a card's live color/size), but hover/focus states and a shared
-// "floating panel" look across multiple components need real CSS, not
-// duplicated inline objects. An injected `<style>` tag (rather than editing
-// `styles.css`) is deliberate: esbuild.config.mjs already overwrites
-// `styles.css` wholesale from `@xyflow/react`'s own dist stylesheet on every
-// build, so anything authored there would be silently clobbered.
-//
-// Token system (CLIENT-072's task description — reused verbatim by
-// CLIENT-073/074 so later design-pass tasks stay visually consistent):
-// colors are Obsidian theme CSS variables only (never a hardcoded hex, this
-// being a theme-adaptive plugin, not a standalone app); spacing is the 4/8/
-// 12/16/24 scale; radius is 12px for outer floating containers, 6px for
-// inner controls (matches CardNode's existing 6px card radius); shadow is a
-// single restrained value fine to hardcode since it must read correctly in
-// both light and dark themes, unlike a fill color. CLIENT-073 adds one more
-// token to the same system: line-height 1.5 for chat message text and card
-// front/back content (both previously rendered at the browser default,
-// ~1.2).
-import { KATEX_STYLES } from "./katexStyles.js";
-import { FLIP_DURATION_MS } from "./flipConstants.js";
-
-const MARBLE_STYLES = `
 /* CLIENT-138 (docs/client/Chat.md, "Layout", project-owner decision
  * 2026-07-23): "Each panel's own container fill is translucent with a
  * backdrop blur (glass, not a solid opaque surface) ... matching the same
@@ -2162,7 +2134,7 @@ const MARBLE_STYLES = `
 }
 
 .marble-card-node__flipper--animating {
-  transition: transform ${FLIP_DURATION_MS}ms ease-in-out;
+  transition: transform var(--marble-flip-duration, 600ms) ease-in-out;
 }
 
 .marble-card-node__flip-face {
@@ -2770,38 +2742,3 @@ select.marble-settings-row__control.dropdown {
   border-radius: 50%;
   background-color: var(--interactive-accent);
   pointer-events: auto;
-}
-`;
-
-export const MARBLE_STYLE_ELEMENT_ID = "marble-app-layout-styles";
-
-/** Safe to call on every AppLayout mount (CanvasView.tsx may mount more than
- * one Marble view) — reuses the existing element by id rather than a
- * module-level boolean so it also survives hot-reload/multiple bundles,
- * without ever creating a duplicate `<style>` tag.
- *
- * CLIENT-168 (project-owner report 2026-08-02, live testing: a just-shipped
- * card-flip CSS rewrite had visibly no effect — the card still ran the old
- * 2D crossfade). Root cause: this used to *no-op* entirely once an element
- * with this id already existed (`if (...) return;`), on the theory that only
- * the DOM-duplication needed guarding against. That theory missed Obsidian's
- * own plugin lifecycle: `disablePlugin`/`enablePlugin` (this app's own dev-
- * reload path, and also how Obsidian applies a real plugin *update* for end
- * users who don't restart the app) tears down and re-runs this module's
- * `onload()` without ever removing this `<style>` tag first (there's no
- * matching removal in `onunload()`) — so every reload after the very first
- * one in a given Obsidian session kept the *original* stylesheet frozen in
- * place forever, no matter how many times a fresh build actually shipped
- * newer `MARBLE_STYLES`. Reusing the existing element but always overwriting
- * its `textContent` keeps the "never duplicate the tag" guarantee while
- * actually picking up whatever styles.ts currently says on every call. */
-export function injectMarbleStyles(): void {
-  if (typeof document === "undefined") return;
-  const style = document.getElementById(MARBLE_STYLE_ELEMENT_ID) ?? document.createElement("style");
-  style.id = MARBLE_STYLE_ELEMENT_ID;
-  // CLIENT-070: KaTeX's own layout CSS rides along in the same tag, for the
-  // identical "styles.css gets clobbered by esbuild" reason — see
-  // katexStyles.ts's own comment.
-  style.textContent = MARBLE_STYLES + "\n" + KATEX_STYLES;
-  if (!style.isConnected) document.head.appendChild(style);
-}

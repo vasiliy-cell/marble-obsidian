@@ -1,6 +1,6 @@
 import esbuild from "esbuild";
 import process from "node:process";
-import { copyFileSync, cpSync, mkdirSync, rmSync } from "node:fs";
+import { copyFileSync, cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import builtins from "builtin-modules";
 
@@ -12,11 +12,22 @@ const watch = process.argv.includes("watch");
 // file alongside main.js/manifest.json, same as any other plugin asset.
 copyFileSync(createRequire(import.meta.url).resolve("sql.js/dist/sql-wasm.wasm"), "sql-wasm.wasm");
 
-// React Flow's stylesheet ships as a sibling `styles.css`, which Obsidian
-// auto-loads alongside main.js/manifest.json for every plugin — the
-// standard Obsidian plugin mechanism for CSS, so no JS-side CSS import or
-// bundler CSS loader is needed (see view/Canvas.tsx).
-copyFileSync(createRequire(import.meta.url).resolve("@xyflow/react/dist/style.css"), "styles.css");
+// `styles.css` is Obsidian's one sanctioned CSS delivery mechanism (auto-
+// loaded alongside main.js/manifest.json for every plugin) -- three sources
+// all land in it: React Flow's own stylesheet, Marble's own authored CSS
+// (view/marble.css), and KaTeX's vendored CSS (view/katex.css). Concatenated
+// at build time rather than each plugin injecting a runtime `<style>` tag
+// (the previous approach, before an Obsidian plugin-review rule flagged
+// it) -- Obsidian explicitly disallows creating/attaching `<style>`
+// elements at runtime; all plugin CSS must ship via this one static file.
+writeFileSync(
+  "styles.css",
+  [
+    readFileSync(createRequire(import.meta.url).resolve("@xyflow/react/dist/style.css"), "utf8"),
+    readFileSync("src/view/marble.css", "utf8"),
+    readFileSync("src/view/katex.css", "utf8"),
+  ].join("\n"),
+);
 
 // CLIENT-209 (services/localServerBootstrap.ts, docs/backend/LocalHost.md
 // "Automatic (default)"): the plugin bootstraps its own local backend, which

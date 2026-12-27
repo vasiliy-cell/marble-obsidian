@@ -19,7 +19,9 @@ import { createInitialAppState } from "../state/types.js";
 import { AppStoreProvider, useAppState } from "../state/context.js";
 import { selectGroup } from "../state/actions.js";
 import { SelectionToolbarPortalContext } from "./SelectionToolbarPortal.js";
-import { injectMarbleStyles, MARBLE_STYLE_ELEMENT_ID } from "./styles.js";
+import { readFileSync } from "node:fs";
+
+const marbleCss = readFileSync("src/view/marble.css", "utf8");
 
 function withContainer(run: (container: HTMLElement, root: Root) => void | Promise<void>) {
   const container = document.createElement("div");
@@ -407,8 +409,7 @@ describe("GroupNode visual restyle (CLIENT-220, docs/client/Canvas.md, 'Groups')
     // getComputedStyle assertion would still pass even if this rule were
     // deleted -- it would only ever fail against the untested real
     // stylesheet).
-    injectMarbleStyles();
-    const css = document.getElementById(MARBLE_STYLE_ELEMENT_ID)!.textContent ?? "";
+    const css = marbleCss;
     const match = css.match(/\.react-flow__node-group\s*{([^}]*)}/);
     expect(match).not.toBeNull();
     const rule = match![1];

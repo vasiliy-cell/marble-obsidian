@@ -8,7 +8,6 @@ import { createInitialAppState } from "../state/types.js";
 import { AppStoreProvider } from "../state/context.js";
 import { selectCard, startReviewSession } from "../state/actions.js";
 import { getCardLearning, hydrateCardLearning } from "../state/learning.js";
-import { injectMarbleStyles } from "./styles.js";
 
 function withContainer(run: (container: HTMLElement, root: Root) => void | Promise<void>) {
   const container = document.createElement("div");
@@ -283,7 +282,6 @@ describe("ReviewGradeMenu (CLIENT-095)", () => {
   // just a class-name check), the same "prove it, don't just trust it"
   // pattern this suite's own CLIENT-101 test already established.
   it("renders each grade button at a real, comfortable min-width/min-height/font-size, not the bare marble-button default (CLIENT-121 acceptance)", async () => {
-    injectMarbleStyles();
     await withContainer(async (container, root) => {
       const now = new Date("2026-01-10T00:00:00.000Z");
       const store = storeWithDueCard("card-1", "2026-01-01T00:00:00.000Z");
@@ -314,7 +312,6 @@ describe("ReviewGradeMenu (CLIENT-095)", () => {
   // the menu itself no longer scales down at all, and each button's own
   // declared min-size is still the same real comfortable floor.
   it("keeps that same real min-size declared on each grade button even zoomed all the way in (CLIENT-121 + CLIENT-160 acceptance)", async () => {
-    injectMarbleStyles();
     await withContainer(async (container, root) => {
       const now = new Date("2026-01-10T00:00:00.000Z");
       const store = storeWithDueCard("card-1", "2026-01-01T00:00:00.000Z");

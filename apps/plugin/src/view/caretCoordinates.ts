@@ -111,14 +111,16 @@ export function getCaretCoordinates(el: HTMLTextAreaElement, position: number): 
   const computed = (doc.defaultView ?? window).getComputedStyle(el);
 
   const mirror = doc.createElement("div");
-  mirror.style.position = "absolute";
-  mirror.style.visibility = "hidden";
-  mirror.style.top = "0";
-  mirror.style.left = "-9999px";
-
+  const mirrorStyles: Partial<CSSStyleDeclaration> = {
+    position: "absolute",
+    visibility: "hidden",
+    top: "0",
+    left: "-9999px",
+  };
   for (const prop of MIRROR_PROPERTIES) {
-    mirror.style[prop] = computed[prop];
+    mirrorStyles[prop] = computed[prop];
   }
+  mirror.setCssStyles(mirrorStyles);
 
   doc.body.appendChild(mirror);
 

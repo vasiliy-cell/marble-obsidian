@@ -31,8 +31,10 @@ import {
   setViewport,
 } from "../state/actions.js";
 import { createEmptyGradeCounts } from "../services/reviewEngine.js";
-import { injectMarbleStyles } from "./styles.js";
 import { createDefaultSettings, saveSettings } from "../storage/settings.js";
+
+const marbleCss = readFileSync("src/view/marble.css", "utf8");
+
 
 // CLIENT-185: jsdom has no real layout engine, so `getCaretCoordinates`'s own
 // offsetTop/offsetLeft-based math is always {0,0,0} there (same caveat as
@@ -2401,8 +2403,7 @@ describe("Canvas", () => {
     // Acceptance: "Flipping a card rotates it in genuine 3D (rotateY/
     // perspective) ... Front and back faces use backface-visibility: hidden".
     it("the injected stylesheet gives the card a genuine 3D rotateY/perspective flip, both faces backface-hidden, and the Front/Back label a semi-transparent, blurred background", () => {
-      injectMarbleStyles();
-      const css = document.getElementById("marble-app-layout-styles")!.textContent ?? "";
+      const css = marbleCss;
 
       expect(css).toMatch(/\.marble-card-node__flip-scene\s*{[^}]*position:\s*absolute/);
       expect(css).toMatch(/\.marble-card-node__flip-scene--animating\s*{[^}]*perspective:/);
@@ -2434,8 +2435,7 @@ describe("Canvas", () => {
     // selection toolbar's own blur ... it read too solid/heavy in live
     // testing" — turn the opacity down further than the pre-existing 60%.
     it("the Front/Back label strip is markedly more transparent than the selection toolbar's own blur (CLIENT-136)", () => {
-      injectMarbleStyles();
-      const css = document.getElementById("marble-app-layout-styles")!.textContent ?? "";
+      const css = marbleCss;
 
       const sideLabelMatch = css.match(/\.marble-card-node__side-label\s*{([^}]*)}/);
       expect(sideLabelMatch).not.toBeNull();
@@ -2469,8 +2469,7 @@ describe("Canvas", () => {
     // crossfade this test used to assert (deliberately no rotateY/
     // perspective) is exactly what got replaced.
     it("the flip is a genuine 3D rotateY transform, not a 2D scale/opacity crossfade", () => {
-      injectMarbleStyles();
-      const css = document.getElementById("marble-app-layout-styles")!.textContent ?? "";
+      const css = marbleCss;
 
       expect(css).not.toContain("@keyframes marble-card-node-flip");
       expect(css).not.toMatch(/\.marble-card-node__flip-face\s*{[^}]*animation:/);
@@ -2497,8 +2496,7 @@ describe("Canvas", () => {
     // `.flipper` -- never applied canvas-wide, which is what this
     // acceptance item actually requires.
     it("perspective and the flip transition only ever apply via the transient --animating modifiers; transform-style: preserve-3d is scoped to the single card's own flipper, never canvas-wide", () => {
-      injectMarbleStyles();
-      const css = document.getElementById("marble-app-layout-styles")!.textContent ?? "";
+      const css = marbleCss;
 
       const sceneMatch = css.match(/\.marble-card-node__flip-scene\s*{([^}]*)}/);
       expect(sceneMatch).not.toBeNull();
@@ -2516,8 +2514,7 @@ describe("Canvas", () => {
     // placement; a first attempt at the bottom-right corner was moved back
     // up here per live-testing report 2026-09-11).
     it("the flip button renders as a small round button, chrome-styled like the rest of the floating controls", () => {
-      injectMarbleStyles();
-      const css = document.getElementById("marble-app-layout-styles")!.textContent ?? "";
+      const css = marbleCss;
 
       expect(css).toMatch(/\.marble-card-node__flip-button\s*{[^}]*border-radius:\s*999px/);
       expect(css).not.toMatch(/\.marble-card-node__flip-button\s*{[^}]*#[0-9a-fA-F]{3,6}/);
@@ -7851,7 +7848,6 @@ describe("Canvas", () => {
     // independent of whether @xyflow/react's own internal state machine can
     // be driven far enough in this harness to mount one itself.
     it("Marble's injected stylesheet hides any element carrying React Flow's nodesselection-rect class (CLIENT-069)", () => {
-      injectMarbleStyles();
       const probe = document.createElement("div");
       probe.className = "react-flow__nodesselection-rect";
       document.body.appendChild(probe);
@@ -7877,7 +7873,6 @@ describe("Canvas", () => {
     // `width`/`height` bounds, so the assertion below exercises the actual
     // fix mechanism end to end rather than a proxy for it.
     it("a genuinely-mounted React Flow NodesSelection overlay (nodesSelectionActive set via the library's own store, not simulated) is hidden by Marble's stylesheet (CLIENT-069)", async () => {
-      injectMarbleStyles();
 
       function ActivateNodesSelection() {
         const store = useStoreApi();

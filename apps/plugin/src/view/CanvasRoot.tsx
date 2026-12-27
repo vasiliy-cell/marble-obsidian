@@ -28,7 +28,7 @@ export function CanvasRoot(): React.JSX.Element {
   useEffect(() => {
     const parent = rootRef.current?.parentElement;
     if (parent && getComputedStyle(parent).position === "static") {
-      parent.style.position = "relative";
+      parent.setCssStyles({ position: "relative" });
     }
   }, []);
 

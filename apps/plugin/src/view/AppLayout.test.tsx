@@ -10,7 +10,9 @@ import { AppStoreProvider, ObsidianProvider } from "../state/context.js";
 import { startReviewSession, gradeCurrentReviewCard } from "../state/actions.js";
 import { Rating } from "../services/reviewEngine.js";
 import { hydrateCardLearning } from "../state/learning.js";
-import { injectMarbleStyles } from "./styles.js";
+import { readFileSync } from "node:fs";
+
+const marbleCss = readFileSync("src/view/marble.css", "utf8");
 
 /** Minimal in-memory stand-in for Obsidian's Vault text adapter API — the
  * Knowledge Panel (CHAT-005) reads settings.json via `useObsidian()`. */
@@ -907,8 +909,7 @@ describe("AppLayout", () => {
     // against the injected stylesheet's own source text instead -- the same
     // pattern Canvas.test.tsx already uses for other var()-bearing rules.
     it("the collapsed panel's border rule only overrides border-color (to transparent), never border-width -- so the 1px the base rule reserves stays identical to the expanded state", () => {
-      injectMarbleStyles();
-      const css = document.getElementById("marble-app-layout-styles")!.textContent ?? "";
+      const css = marbleCss;
 
       const baseMatch = css.match(/\.marble-app-layout__panel\s*{([^}]*)}/);
       expect(baseMatch).not.toBeNull();

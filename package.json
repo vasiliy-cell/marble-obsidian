@@ -4,7 +4,8 @@
   "version": "0.0.0",
   "description": "Marble AI — monorepo root",
   "scripts": {
-    "build": "pnpm -r run build && pnpm run build:server",
+    "build": "pnpm --filter \"@marble/plugin...\" run build",
+    "build:all": "pnpm -r run build && pnpm run build:server",
     "build:server": "bash scripts/build-server.sh",
     "lint": "pnpm -r --if-present run lint && pnpm run lint:server",
     "lint:server": "bash scripts/lint-server.sh",

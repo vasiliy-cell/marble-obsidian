@@ -1,43 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { injectMarbleStyles, MARBLE_STYLE_ELEMENT_ID } from "./styles.js";
+import { readFileSync } from "node:fs";
 
-describe("injectMarbleStyles (CLIENT-072: a real authored stylesheet, not just inline styles)", () => {
-  it("injects a single <style> tag into <head>", () => {
-    injectMarbleStyles();
-    const styleTags = document.head.querySelectorAll(`#${MARBLE_STYLE_ELEMENT_ID}`);
-    expect(styleTags).toHaveLength(1);
-  });
+const marbleCss = readFileSync("src/view/marble.css", "utf8");
 
-  it("is idempotent — calling it again never adds a second <style> tag", () => {
-    injectMarbleStyles();
-    injectMarbleStyles();
-    injectMarbleStyles();
-    expect(document.head.querySelectorAll(`#${MARBLE_STYLE_ELEMENT_ID}`)).toHaveLength(1);
-  });
-
-  // CLIENT-168 (project-owner report 2026-08-02, live testing: a shipped CSS
-  // rewrite had no visible effect at all after the usual disable/enable
-  // plugin reload). Root cause: this used to no-op entirely whenever an
-  // element with this id already existed, so Obsidian's own reload path
-  // (which never removes this tag in onunload) kept whatever styles.ts said
-  // the *first* time this ever ran in a given Obsidian session frozen in
-  // place forever, no matter how many newer builds shipped afterward.
-  it("refreshes an already-existing element's content rather than leaving stale styles in place", () => {
-    injectMarbleStyles();
-    const style = document.getElementById(MARBLE_STYLE_ELEMENT_ID)!;
-    style.textContent = "/* stale content from a previous plugin load */";
-
-    injectMarbleStyles();
-
-    expect(document.getElementById(MARBLE_STYLE_ELEMENT_ID)!.textContent).not.toBe(
-      "/* stale content from a previous plugin load */",
-    );
-    expect(document.head.querySelectorAll(`#${MARBLE_STYLE_ELEMENT_ID}`)).toHaveLength(1);
-  });
-
+describe("Marble's authored stylesheet (CLIENT-072: a real authored stylesheet, not just inline styles)", () => {
   it("uses exactly the CLIENT-072 token system — panel-surface color, border/divider color, panel radius, and the specified shadow", () => {
-    injectMarbleStyles();
-    const css = document.getElementById(MARBLE_STYLE_ELEMENT_ID)!.textContent ?? "";
+    const css = marbleCss;
 
     expect(css).toContain("var(--background-secondary)"); // panel surface
     expect(css).toContain("var(--background-modifier-border)"); // border/divider
@@ -52,8 +20,7 @@ describe("injectMarbleStyles (CLIENT-072: a real authored stylesheet, not just i
   });
 
   it("gives a selected edge a distinct, theme-aware stroke (CLIENT-071)", () => {
-    injectMarbleStyles();
-    const css = document.getElementById(MARBLE_STYLE_ELEMENT_ID)!.textContent ?? "";
+    const css = marbleCss;
 
     expect(css).toContain(".react-flow__edge.selected .react-flow__edge-path");
     expect(css).toContain("var(--interactive-accent)");
@@ -61,8 +28,7 @@ describe("injectMarbleStyles (CLIENT-072: a real authored stylesheet, not just i
   });
 
   it("gives every listed control a shared marble-button treatment with hover/active/disabled states (CLIENT-073)", () => {
-    injectMarbleStyles();
-    const css = document.getElementById(MARBLE_STYLE_ELEMENT_ID)!.textContent ?? "";
+    const css = marbleCss;
 
     expect(css).toContain(".marble-button {");
     expect(css).toContain("border-radius: 6px"); // inner-control radius, reused not redefined
@@ -85,8 +51,7 @@ describe("injectMarbleStyles (CLIENT-072: a real authored stylesheet, not just i
   // a real rendered check (getComputedStyle on an actual `.marble-button`
   // element in the document), not just the source string.
   it("gives .marble-button more horizontal padding so a text label keeps a real inset from its own edge (CLIENT-160 acceptance)", () => {
-    injectMarbleStyles();
-    const css = document.getElementById(MARBLE_STYLE_ELEMENT_ID)!.textContent ?? "";
+    const css = marbleCss;
     expect(css).toMatch(/\.marble-button\s*{[^}]*padding: 4px 16px/);
 
     const button = document.createElement("button");
@@ -103,8 +68,7 @@ describe("injectMarbleStyles (CLIENT-072: a real authored stylesheet, not just i
   });
 
   it("gives the Composer input a defined border/focus state (CLIENT-073 acceptance, superseded 2026-09-08 by CLIENT-226's shell)", () => {
-    injectMarbleStyles();
-    const css = document.getElementById(MARBLE_STYLE_ELEMENT_ID)!.textContent ?? "";
+    const css = marbleCss;
 
     expect(css).toContain(".marble-composer__input {");
     expect(css).toContain("var(--background-modifier-form-field)"); // input/form-field surface token
@@ -117,8 +81,7 @@ describe("injectMarbleStyles (CLIENT-072: a real authored stylesheet, not just i
   });
 
   it("blends the Composer shell's background toward the panel's own background instead of a stark full-contrast fill (CLIENT-133 acceptance, moved onto the shell by CLIENT-226)", () => {
-    injectMarbleStyles();
-    const css = document.getElementById(MARBLE_STYLE_ELEMENT_ID)!.textContent ?? "";
+    const css = marbleCss;
 
     // Still theme-derived (form-field surface), but blended toward the Chat
     // panel's own --background-secondary rather than a flat form-field fill.
@@ -141,8 +104,7 @@ describe("injectMarbleStyles (CLIENT-072: a real authored stylesheet, not just i
   // Instruction modal fields (project-owner reference: "a chat composer's
   // own input"), applied back onto the actual Composer this time.
   it("wraps the Composer's header + textarea in one bordered shell matching Claude.ai's own composer (CLIENT-226 acceptance)", () => {
-    injectMarbleStyles();
-    const css = document.getElementById(MARBLE_STYLE_ELEMENT_ID)!.textContent ?? "";
+    const css = marbleCss;
 
     expect(css).toMatch(/\.marble-composer__shell\s*{[^}]*display: flex;/);
     expect(css).toMatch(/\.marble-composer__shell\s*{[^}]*flex-direction: column;/);
@@ -166,8 +128,7 @@ describe("injectMarbleStyles (CLIENT-072: a real authored stylesheet, not just i
   // Obsidian's own default -- see styles.ts's own comment for why a flat
   // color, not a theme token, is correct here.
   it("dims every large popup's background scrim to a theme-invariant black and blurs it (CLIENT-171 acceptance, supersedes CLIENT-128's lighter treatment)", () => {
-    injectMarbleStyles();
-    const css = document.getElementById(MARBLE_STYLE_ELEMENT_ID)!.textContent ?? "";
+    const css = marbleCss;
 
     const scrimMatch = css.match(/\.marble-modal-scrim > \.modal-bg\s*{([^}]*)}/);
     expect(scrimMatch).not.toBeNull();
@@ -179,8 +140,7 @@ describe("injectMarbleStyles (CLIENT-072: a real authored stylesheet, not just i
   });
 
   it("sizes the Add Source modal's URL field and Plain Text textarea roughly 1.5x a standard single-line field, and spaces the source-type options (CLIENT-074 acceptance)", () => {
-    injectMarbleStyles();
-    const css = document.getElementById(MARBLE_STYLE_ELEMENT_ID)!.textContent ?? "";
+    const css = marbleCss;
 
     expect(css).toContain(".marble-add-source-modal__field {");
     // Live-testing report 2026-09-07: the field itself is now borderless/
@@ -206,8 +166,7 @@ describe("injectMarbleStyles (CLIENT-072: a real authored stylesheet, not just i
   // other) and CLIENT-214's fix on top of it (stretching the button to
   // match a *textarea*'s full height read as a bizarre vertical bar).
   it("wraps the Add Source per-type dialog's field and Add button in one bordered input shell (project-owner decision 2026-09-07)", () => {
-    injectMarbleStyles();
-    const css = document.getElementById(MARBLE_STYLE_ELEMENT_ID)!.textContent ?? "";
+    const css = marbleCss;
 
     expect(css).toMatch(/\.marble-add-source-modal__input-shell\s*{[^}]*display: flex;/);
     expect(css).toMatch(/\.marble-add-source-modal__input-shell\s*{[^}]*border: 1px solid var\(--background-modifier-border\);/);
@@ -232,8 +191,7 @@ describe("injectMarbleStyles (CLIENT-072: a real authored stylesheet, not just i
   });
 
   it("gives the Add Source per-type dialog a single top-right corner × control, replacing the old '← Back' text button and Obsidian's own default close button (CLIENT-132 acceptance)", () => {
-    injectMarbleStyles();
-    const css = document.getElementById(MARBLE_STYLE_ELEMENT_ID)!.textContent ?? "";
+    const css = marbleCss;
 
     // The old back button's own rule is gone.
     expect(css).not.toContain(".marble-add-source-modal__back");
@@ -259,8 +217,7 @@ describe("injectMarbleStyles (CLIENT-072: a real authored stylesheet, not just i
   });
 
   it("sizes the Add Source modal host ~50% larger than the theme's own default modal size, and styles the running source-count text (CLIENT-093 acceptance)", () => {
-    injectMarbleStyles();
-    const css = document.getElementById(MARBLE_STYLE_ELEMENT_ID)!.textContent ?? "";
+    const css = marbleCss;
 
     expect(css).toContain(".marble-add-source-modal__count {");
     expect(css).toMatch(/\.marble-add-source-modal__count\s*{[^}]*color: var\(--text-muted\)/);
@@ -270,8 +227,7 @@ describe("injectMarbleStyles (CLIENT-072: a real authored stylesheet, not just i
   });
 
   it("renders the Add Source type-picker step modestly narrower than a bare default modal, leaving its max-height formula untouched (CLIENT-129 acceptance, supersedes CLIENT-107's width factor)", () => {
-    injectMarbleStyles();
-    const css = document.getElementById(MARBLE_STYLE_ELEMENT_ID)!.textContent ?? "";
+    const css = marbleCss;
 
     // CLIENT-107 had net'd `* 1.05` (wider than bare default); CLIENT-129's
     // doc text calls for "modestly narrower than a bare default modal", so
@@ -291,8 +247,7 @@ describe("injectMarbleStyles (CLIENT-072: a real authored stylesheet, not just i
   });
 
   it("gives the Add Source type-picker buttons a visible hover lift, not just a flat color swap (CLIENT-129 acceptance)", () => {
-    injectMarbleStyles();
-    const css = document.getElementById(MARBLE_STYLE_ELEMENT_ID)!.textContent ?? "";
+    const css = marbleCss;
 
     expect(css).toMatch(
       /\.marble-add-source-modal__type-button:hover\s*{[^}]*transform: translateY\(-2px\)/,
@@ -304,8 +259,7 @@ describe("injectMarbleStyles (CLIENT-072: a real authored stylesheet, not just i
   });
 
   it("narrows the per-type Add Source dialog ~40-50% versus a bare default modal, without touching its max-height formula (CLIENT-130 acceptance)", () => {
-    injectMarbleStyles();
-    const css = document.getElementById(MARBLE_STYLE_ELEMENT_ID)!.textContent ?? "";
+    const css = marbleCss;
 
     expect(css).toContain(".marble-add-source-modal-host.modal.marble-add-source-modal-host--dialog {");
     expect(css).toMatch(
@@ -324,8 +278,7 @@ describe("injectMarbleStyles (CLIENT-072: a real authored stylesheet, not just i
   });
 
   it("centers the Add Source modal's title, and gives the type-chooser buttons and styled file-picker their own classes (CLIENT-107 acceptance)", () => {
-    injectMarbleStyles();
-    const css = document.getElementById(MARBLE_STYLE_ELEMENT_ID)!.textContent ?? "";
+    const css = marbleCss;
 
     expect(css).toMatch(/\.marble-add-source-modal__title\s*{[^}]*text-align: center;/);
     expect(css).toMatch(/\.marble-add-source-modal__types\s*{[^}]*justify-content: center;/);
@@ -338,8 +291,7 @@ describe("injectMarbleStyles (CLIENT-072: a real authored stylesheet, not just i
   });
 
   it("styles the Vault Note suggestion's secondary folder-path line as a quiet, muted line (CLIENT-108 acceptance)", () => {
-    injectMarbleStyles();
-    const css = document.getElementById(MARBLE_STYLE_ELEMENT_ID)!.textContent ?? "";
+    const css = marbleCss;
 
     expect(css).toMatch(/\.marble-add-source-modal__vault-note-path\s*{[^}]*color: var\(--text-muted\)/);
 
@@ -348,8 +300,7 @@ describe("injectMarbleStyles (CLIENT-072: a real authored stylesheet, not just i
   });
 
   it("applies the line-height 1.5 token to chat message text and card content (CLIENT-073 acceptance)", () => {
-    injectMarbleStyles();
-    const css = document.getElementById(MARBLE_STYLE_ELEMENT_ID)!.textContent ?? "";
+    const css = marbleCss;
 
     expect(css).toMatch(/\.marble-chat-message__content,\s*\n\.marble-card-node__content,\s*\n\.marble-card-node__editor,\s*\n\.marble-note-node__editor\s*{\s*\n\s*line-height: 1\.5;/);
   });
@@ -359,8 +310,7 @@ describe("injectMarbleStyles (CLIENT-072: a real authored stylesheet, not just i
   // own comment in styles.ts for why the old 999px stadium clashed with the
   // much smaller-radius buttons inside it.
   it("gives the shared Selection toolbar shell a real backdrop blur (not just a translucent flat fill) and a large-but-bounded (not fully-round) shape (CLIENT-085/175 acceptance)", () => {
-    injectMarbleStyles();
-    const css = document.getElementById(MARBLE_STYLE_ELEMENT_ID)!.textContent ?? "";
+    const css = marbleCss;
 
     expect(css).toContain(".marble-selection-toolbar {");
     expect(css).toContain("backdrop-filter: blur(8px)");
@@ -375,8 +325,7 @@ describe("injectMarbleStyles (CLIENT-072: a real authored stylesheet, not just i
   });
 
   it("hides React Flow's own built-in multi-node-selection overlay, the source of CLIENT-069's stray rectangle report", () => {
-    injectMarbleStyles();
-    const css = document.getElementById(MARBLE_STYLE_ELEMENT_ID)!.textContent ?? "";
+    const css = marbleCss;
 
     expect(css).toMatch(/\.react-flow__nodesselection-rect\s*{\s*\n\s*display: none;/);
     // The live drag box itself (`.react-flow__selection`, shown *while*
@@ -386,8 +335,7 @@ describe("injectMarbleStyles (CLIENT-072: a real authored stylesheet, not just i
   });
 
   it("gives an edge's inline-editable label a discoverable, theme-aware pill (CLIENT-088 acceptance)", () => {
-    injectMarbleStyles();
-    const css = document.getElementById(MARBLE_STYLE_ELEMENT_ID)!.textContent ?? "";
+    const css = marbleCss;
 
     expect(css).toContain(".marble-edge__label {");
     expect(css).toContain(".marble-edge__label-editor {");
@@ -398,8 +346,7 @@ describe("injectMarbleStyles (CLIENT-072: a real authored stylesheet, not just i
   });
 
   it("renders a User message as a right-aligned, theme-accent bubble and hides the redundant role label for User/Assistant (CLIENT-091 acceptance)", () => {
-    injectMarbleStyles();
-    const css = document.getElementById(MARBLE_STYLE_ELEMENT_ID)!.textContent ?? "";
+    const css = marbleCss;
 
     expect(css).toContain(".marble-chat-messages {");
     expect(css).toMatch(/\.marble-chat-messages\s*{[^}]*display: flex;\s*\n\s*flex-direction: column/);
@@ -415,8 +362,7 @@ describe("injectMarbleStyles (CLIENT-072: a real authored stylesheet, not just i
   });
 
   it("makes the Composer input generously sized, with no reserved space or rule for a Send icon (CLIENT-142 acceptance: no send button)", () => {
-    injectMarbleStyles();
-    const css = document.getElementById(MARBLE_STYLE_ELEMENT_ID)!.textContent ?? "";
+    const css = marbleCss;
 
     expect(css).toMatch(/\.marble-composer\s*{[^}]*position: relative/);
     // CLIENT-148: 72px -> 100px (~40% taller, project-owner decision
@@ -440,8 +386,7 @@ describe("injectMarbleStyles (CLIENT-072: a real authored stylesheet, not just i
   });
 
   it("gives each Knowledge Panel source row left/right inset padding and truncates a long title to one line (CLIENT-109 acceptance)", () => {
-    injectMarbleStyles();
-    const css = document.getElementById(MARBLE_STYLE_ELEMENT_ID)!.textContent ?? "";
+    const css = marbleCss;
 
     // Left/right inset padding on the row itself, not just the pre-existing
     // vertical rhythm from CLIENT-073. (CLIENT-222 doubled the vertical
@@ -464,8 +409,7 @@ describe("injectMarbleStyles (CLIENT-072: a real authored stylesheet, not just i
   });
 
   it("sizes each source row's file-type icon badge and colors it per SourceType via theme-safe variables, never a hardcoded hex (CLIENT-222 acceptance)", () => {
-    injectMarbleStyles();
-    const css = document.getElementById(MARBLE_STYLE_ELEMENT_ID)!.textContent ?? "";
+    const css = marbleCss;
 
     expect(css).toMatch(/\.marble-knowledge-source__icon\s*{[^}]*flex-shrink: 0/);
     expect(css).toMatch(/\.marble-knowledge-source__icon\s*{[^}]*width: 14px/);
@@ -480,8 +424,7 @@ describe("injectMarbleStyles (CLIENT-072: a real authored stylesheet, not just i
   });
 
   it("gives the Knowledge Panel's header row (Global Knowledge toggle + add button) left/right inset padding matching each source row below it (CLIENT-115 acceptance)", () => {
-    injectMarbleStyles();
-    const css = document.getElementById(MARBLE_STYLE_ELEMENT_ID)!.textContent ?? "";
+    const css = marbleCss;
 
     // Previously vertical-only (`padding: 8px 0`), so the row sat flush
     // against the panel's left/right edges even though CLIENT-109 already
@@ -493,8 +436,7 @@ describe("injectMarbleStyles (CLIENT-072: a real authored stylesheet, not just i
   });
 
   it("gives the Settings page grouped sections (heading + spacing) and the login form real gaps between fields (CLIENT-094 acceptance)", () => {
-    injectMarbleStyles();
-    const css = document.getElementById(MARBLE_STYLE_ELEMENT_ID)!.textContent ?? "";
+    const css = marbleCss;
 
     // CLIENT-228 replaced the below-content section divider with a
     // hairline above each new section's heading (native Obsidian anatomy) --
@@ -517,8 +459,7 @@ describe("injectMarbleStyles (CLIENT-072: a real authored stylesheet, not just i
   // style the previously-unstyled help-text notes, and give checkboxes a
   // native accent color in a label-left/control-right layout.
   it("redesigns the Settings page to native Obsidian settings-tab anatomy (CLIENT-228 acceptance)", () => {
-    injectMarbleStyles();
-    const css = document.getElementById(MARBLE_STYLE_ELEMENT_ID)!.textContent ?? "";
+    const css = marbleCss;
 
     // Section headers: a hairline above each new section, not below the
     // previous one's last row -- so a heading never reads as attached to
@@ -552,8 +493,7 @@ describe("injectMarbleStyles (CLIENT-072: a real authored stylesheet, not just i
   });
 
   it("gives the review grade menu a 'below' placement modifier and the session summary real panel chrome (CLIENT-095 acceptance)", () => {
-    injectMarbleStyles();
-    const css = document.getElementById(MARBLE_STYLE_ELEMENT_ID)!.textContent ?? "";
+    const css = marbleCss;
 
     // ReviewGradeMenu.tsx's SelectionToolbar placement="below" still gets
     // its own modifier class in the markup (SelectionToolbar.test.tsx
@@ -576,8 +516,7 @@ describe("injectMarbleStyles (CLIENT-072: a real authored stylesheet, not just i
   });
 
   it("gives Generate/Improve Map, Auto-arrange, and Start/End Review a shared fixed size/shape class (CLIENT-098 acceptance)", () => {
-    injectMarbleStyles();
-    const css = document.getElementById(MARBLE_STYLE_ELEMENT_ID)!.textContent ?? "";
+    const css = marbleCss;
 
     expect(css).toMatch(/\.marble-canvas-action-button\s*{[^}]*box-sizing: border-box/);
     expect(css).toMatch(/\.marble-canvas-action-button\s*{[^}]*width: 168px/);
@@ -588,8 +527,7 @@ describe("injectMarbleStyles (CLIENT-072: a real authored stylesheet, not just i
   });
 
   it("gives every SelectionToolbar-shell button (row + submenu) a real base min-width/min-height/font-size (CLIENT-121 acceptance, floor raised by CLIENT-147)", () => {
-    injectMarbleStyles();
-    const css = document.getElementById(MARBLE_STYLE_ELEMENT_ID)!.textContent ?? "";
+    const css = marbleCss;
 
     expect(css).toMatch(
       /\.marble-selection-toolbar \.marble-button,\s*\n\.marble-selection-toolbar__submenu \.marble-button\s*{[^}]*min-width: 40px/,
@@ -612,8 +550,7 @@ describe("injectMarbleStyles (CLIENT-072: a real authored stylesheet, not just i
   });
 
   it("gives the Selection toolbar shell, its submenu, and the FSRS grade menu's own text buttons a real min/max size (CLIENT-147 acceptance)", () => {
-    injectMarbleStyles();
-    const css = document.getElementById(MARBLE_STYLE_ELEMENT_ID)!.textContent ?? "";
+    const css = marbleCss;
 
     // Container floor + cap on the top-level toolbar -- previously this rule
     // declared no min-width/min-height/max-width of its own at all, only
@@ -673,8 +610,7 @@ describe("injectMarbleStyles (CLIENT-072: a real authored stylesheet, not just i
   // body) — the Handles themselves stayed frame-level siblings of that body
   // so a flip can't disturb them, and this selector has to track them.
   it("hides a card's connection handles at rest, reveals them on card hover, and accent-colors an active/hovered one (CLIENT-087 acceptance)", () => {
-    injectMarbleStyles();
-    const css = document.getElementById(MARBLE_STYLE_ELEMENT_ID)!.textContent ?? "";
+    const css = marbleCss;
 
     // At rest: not visibly rendered.
     expect(css).toMatch(/\.marble-card-node-frame \.react-flow__handle\s*{[^}]*opacity: 0/);
@@ -711,8 +647,7 @@ describe("injectMarbleStyles (CLIENT-072: a real authored stylesheet, not just i
   // class on its own (without also requiring `:hover` or `.connectingfrom`),
   // which is what would reproduce the reported symptom.
   it("never reveals a card's connection handles from Selected/active state alone -- only real pointer hover or an in-progress drag (CLIENT-230 acceptance)", () => {
-    injectMarbleStyles();
-    const css = document.getElementById(MARBLE_STYLE_ELEMENT_ID)!.textContent ?? "";
+    const css = marbleCss;
 
     // Baseline: hidden at rest, unconditionally -- no `selected`/`active`
     // exception carved out of this rule.
@@ -743,8 +678,7 @@ describe("injectMarbleStyles (CLIENT-072: a real authored stylesheet, not just i
   // visible blue rectangle outline -- "маленькие синие квадратики как на
   // старом Windows."
   it("restyles NodeResizer's default handle dots and hides its default outline (2026-09-10 acceptance)", () => {
-    injectMarbleStyles();
-    const css = document.getElementById(MARBLE_STYLE_ELEMENT_ID)!.textContent ?? "";
+    const css = marbleCss;
 
     const handleRuleMatch = css.match(/\.react-flow__resize-control\.handle\s*{([^}]*)}/);
     expect(handleRuleMatch).not.toBeNull();
@@ -761,16 +695,14 @@ describe("injectMarbleStyles (CLIENT-072: a real authored stylesheet, not just i
   // blue focus ring on plain-click selection -- suppressed for that case,
   // replaced with a real theme-accent ring for genuine keyboard navigation.
   it("suppresses the native focus ring on a plain-click-selected node, replacing it with a theme-accent :focus-visible ring (CLIENT-239 acceptance)", () => {
-    injectMarbleStyles();
-    const css = document.getElementById(MARBLE_STYLE_ELEMENT_ID)!.textContent ?? "";
+    const css = marbleCss;
 
     expect(css).toMatch(/\.react-flow__node:focus:not\(:focus-visible\)\s*{[^}]*outline:\s*none/);
     expect(css).toMatch(/\.react-flow__node:focus-visible\s*{[^}]*outline:\s*2px solid var\(--interactive-accent\)/);
   });
 
   it("gives the Selection toolbar shell and its submenu more container padding without resizing their buttons (CLIENT-100 acceptance)", () => {
-    injectMarbleStyles();
-    const css = document.getElementById(MARBLE_STYLE_ELEMENT_ID)!.textContent ?? "";
+    const css = marbleCss;
 
     // Container padding doubled (4px -> 8px) so button corners sit fully
     // inside the pill's own rounded edge; no rule sizes the buttons
@@ -783,8 +715,7 @@ describe("injectMarbleStyles (CLIENT-072: a real authored stylesheet, not just i
   });
 
   it("gives the Chat/Sources panel shell an explicit z-index above the Selection toolbar's, so a toolbar positioned near a panel never paints over it (CLIENT-151 acceptance, docs/client/Chat.md \"Layout\")", () => {
-    injectMarbleStyles();
-    const css = document.getElementById(MARBLE_STYLE_ELEMENT_ID)!.textContent ?? "";
+    const css = marbleCss;
 
     // Comments stripped first, so a number mentioned in prose can't
     // masquerade as a real declared value.
@@ -812,8 +743,7 @@ describe("injectMarbleStyles (CLIENT-072: a real authored stylesheet, not just i
   });
 
   it("gives the Chat/Sources panel shell and the Add Source modal a translucent, backdrop-blurred surface instead of a fully opaque fill (CLIENT-138 acceptance)", () => {
-    injectMarbleStyles();
-    const css = document.getElementById(MARBLE_STYLE_ELEMENT_ID)!.textContent ?? "";
+    const css = marbleCss;
 
     // Shared floating-panel shell (Chat panel + Knowledge/Sources panel both
     // render through this one class, AppLayout.tsx).
@@ -846,8 +776,7 @@ describe("injectMarbleStyles (CLIENT-072: a real authored stylesheet, not just i
   // gap as a plain CSS `margin-top` since `top: 100%` (not `bottom`) drives
   // its position, so a same-side margin genuinely offsets it.
   it("gives the toolbar submenu a real ~15px gap from the button that opened it (CLIENT-135 acceptance)", () => {
-    injectMarbleStyles();
-    const css = document.getElementById(MARBLE_STYLE_ELEMENT_ID)!.textContent ?? "";
+    const css = marbleCss;
 
     expect(css).toMatch(/\.marble-selection-toolbar__submenu\s*{[^}]*margin-top: 15px/);
   });
@@ -863,8 +792,7 @@ describe("injectMarbleStyles (CLIENT-072: a real authored stylesheet, not just i
   // put a transition on this element at all -- this asserts its absence
   // stays removed, not merely suspended by a class.
   it("never puts a transition on React Flow's own node wrapper (CLIENT-161 acceptance)", () => {
-    injectMarbleStyles();
-    const css = document.getElementById(MARBLE_STYLE_ELEMENT_ID)!.textContent ?? "";
+    const css = marbleCss;
     const rulesOnly = css.replace(/\/\*[\s\S]*?\*\//g, "");
 
     expect(rulesOnly).not.toMatch(/\.react-flow__node\s*{[^}]*transition:/);
@@ -880,8 +808,7 @@ describe("injectMarbleStyles (CLIENT-072: a real authored stylesheet, not just i
   // full-height vertical bar once the same rule applied to the Plain Text
   // textarea. The button is now naturally sized inside the shell instead.
   it("keeps the Add Source modal's Add button at its own natural size, not stretched to its field's height (supersedes CLIENT-214 finding 2)", () => {
-    injectMarbleStyles();
-    const css = document.getElementById(MARBLE_STYLE_ELEMENT_ID)!.textContent ?? "";
+    const css = marbleCss;
 
     expect(css).not.toMatch(/\.marble-add-source-modal__(row|input-shell)[^{]*>\s*\.marble-button\s*{[^}]*align-self: stretch;/);
 
@@ -896,8 +823,7 @@ describe("injectMarbleStyles (CLIENT-072: a real authored stylesheet, not just i
   // (input and select alike) by `height: var(--input-height)` -- see the
   // dedicated CLIENT-228 test for the replacement coverage.
   it("keeps the Settings Provider <select> using Obsidian's native dropdown chrome (CLIENT-214/CLIENT-228 acceptance)", () => {
-    injectMarbleStyles();
-    const css = document.getElementById(MARBLE_STYLE_ELEMENT_ID)!.textContent ?? "";
+    const css = marbleCss;
 
     expect(css).toMatch(/select\.marble-settings-row__control\.dropdown\s*{[^}]*background: revert;/);
     expect(css).toMatch(/select\.marble-settings-row__control\.dropdown\s*{[^}]*border: revert;/);
@@ -914,8 +840,7 @@ describe("injectMarbleStyles (CLIENT-072: a real authored stylesheet, not just i
   // browser chrome -- suppress it on mouse focus while keeping a real
   // `:focus-visible` indicator for keyboard users.
   it("drops the persistent default focus ring on .marble-button after a mouse click, keeping :focus-visible (CLIENT-214 acceptance)", () => {
-    injectMarbleStyles();
-    const css = document.getElementById(MARBLE_STYLE_ELEMENT_ID)!.textContent ?? "";
+    const css = marbleCss;
 
     expect(css).toMatch(/\.marble-button:focus:not\(:focus-visible\)\s*{\s*outline: none;/);
 
@@ -931,8 +856,7 @@ describe("injectMarbleStyles (CLIENT-072: a real authored stylesheet, not just i
   // an active press-down, and a keyboard focus ring -- all purely visual, no
   // position/size/behavior change (covered separately by Canvas.test.tsx).
   it("gives the card flip button the same glass-chrome treatment as the selection toolbars, plus hover/press/focus micro-interactions (CLIENT-223 acceptance)", () => {
-    injectMarbleStyles();
-    const css = document.getElementById(MARBLE_STYLE_ELEMENT_ID)!.textContent ?? "";
+    const css = marbleCss;
 
     // Translucent color-mix + backdrop-filter fill, not the old flat
     // `--background-secondary` opaque background.
