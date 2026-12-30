@@ -223,8 +223,23 @@ export interface ProviderInfo {
    * provider -- the CLI itself picks its own model, Marble has no say.
    * Optional/absent (not just `[]`) for the static offline fallback list
    * (`services/providersService.ts`'s `FALLBACK_PROVIDERS`), which has no
-   * way to know a live deployment's real model names. */
-  models?: string[];
+   * way to know a live deployment's real model names.
+   *
+   * BACKEND-033 live-testing fix: this was `string[]` (a bare model-name
+   * list) even though the real `GET /providers` response has always sent
+   * `[{name, label}]` objects (`docs/backend/API.md`'s own documented
+   * example shape) -- this type simply never matched reality. Never caught
+   * before because every consumer's unit tests mocked `models` as plain
+   * strings (matching this wrong type, not the real backend), and the one
+   * live provider with a genuinely non-empty `models` array before BACKEND-
+   * 033 (claude-cli) always reported `[]`, so Composer.tsx's `.map()` over
+   * it never actually executed its callback -- nothing to crash on. The
+   * instant claude-cli started reporting real entries, rendering one
+   * directly as JSX children threw "Objects are not valid as a React child"
+   * (React error #31), caught by Composer's own ErrorBoundary ("Chat failed
+   * and was isolated from the rest of the app") -- confirmed live via
+   * chrome-devtools against a real Obsidian window. */
+  models?: { name: string; label: string }[];
   /** The model `/ai/*` requests fall back to when the Composer sends no
    * explicit `model` (BACKEND-027). `null` for a CLI-agent provider. */
   default_model?: string | null;

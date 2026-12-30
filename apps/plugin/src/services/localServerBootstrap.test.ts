@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { EventEmitter } from "node:events";
 import * as path from "node:path";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { App, Plugin } from "obsidian";
 
 const spawnMock = vi.fn();
@@ -239,6 +239,95 @@ describe("bootstrapLocalServer (CLIENT-209)", () => {
     expect(result.ok).toBe(true);
     expect(probedCommands).toEqual(["python3.13", "python3.12", "python3.11"]);
     expect(spawnMock.mock.calls[3][0]).toBe("python3.11"); // the venv-creation call
+  });
+
+  // Previously `findSuitablePythonBin` just `return "python"` on win32 with
+  // zero version check at all -- a machine with no real Python on PATH (not
+  // uncommon on a clean Windows install) or only the Microsoft Store's
+  // placeholder `python.exe` stub got a confusing low-level spawn/exit-code
+  // failure deep inside `pip install`/`venv` instead of this function's own
+  // actionable error. These mirror the macOS/Linux cases above against the
+  // `py -3.X` launcher Windows actually has on PATH.
+  describe("on Windows (py launcher)", () => {
+    const originalPlatform = process.platform;
+    beforeEach(() => {
+      Object.defineProperty(process, "platform", { value: "win32" });
+    });
+    afterEach(() => {
+      Object.defineProperty(process, "platform", { value: originalPlatform });
+    });
+
+    it("picks the newest suitable Python via `py -3.X`, skipping older/missing versions", async () => {
+      stubMissingPaths([path.join(VENV_DIR, "pyvenv.cfg")]);
+      const probedArgs: string[][] = [];
+      spawnMock.mockImplementation((command: string, args?: string[]) => {
+        const child = new FakeChildProcess();
+        if (Array.isArray(args) && args[args.length - 1] === "--version") {
+          probedArgs.push(args);
+          if (command === "py" && (args[0] === "-3.13" || args[0] === "-3.12")) {
+            queueMicrotask(() => child.emit("error", Object.assign(new Error("spawn ENOENT"), { code: "ENOENT" })));
+          } else {
+            queueMicrotask(() => {
+              child.stdout.emit("data", Buffer.from("Python 3.11.5\n"));
+              child.emit("close", 0);
+            });
+          }
+        } else {
+          queueMicrotask(() => child.emit("close", 0));
+        }
+        return child;
+      });
+      const { app, plugin } = fakeApp();
+      await saveSettings(app, plugin, createDefaultSettings());
+
+      const result = await bootstrapLocalServer(app, plugin);
+
+      expect(result.ok).toBe(true);
+      expect(probedArgs).toEqual([["-3.13", "--version"], ["-3.12", "--version"], ["-3.11", "--version"]]);
+      // the venv-creation call: `py -3.11 -m venv <dir>`, prefix args ahead
+      // of the real ones, not a bare `python`.
+      expect(spawnMock.mock.calls[3]).toEqual(["py", ["-3.11", "-m", "venv", VENV_DIR], expect.anything()]);
+    });
+
+    it("surfaces a readable error, without marking bootstrap successful, when no Python is found via `py` or `python`", async () => {
+      stubMissingPaths([path.join(VENV_DIR, "pyvenv.cfg")]);
+      spawnMock.mockImplementation(() => {
+        const child = new FakeChildProcess();
+        queueMicrotask(() => child.emit("error", Object.assign(new Error("spawn ENOENT"), { code: "ENOENT" })));
+        return child;
+      });
+      const { app, plugin } = fakeApp();
+      await saveSettings(app, plugin, createDefaultSettings());
+
+      const result = await bootstrapLocalServer(app, plugin);
+
+      expect(result.ok).toBe(false);
+      expect(result.error).toContain("no Python interpreter found on PATH at all");
+    });
+
+    it("surfaces a readable error listing what it found, when `py`'s default is older than 3.10 (e.g. a Microsoft Store stub reporting 3.8)", async () => {
+      stubMissingPaths([path.join(VENV_DIR, "pyvenv.cfg")]);
+      spawnMock.mockImplementation((command: string, args?: string[]) => {
+        const child = new FakeChildProcess();
+        if (Array.isArray(args) && args[args.length - 1] === "--version") {
+          queueMicrotask(() => {
+            child.stdout.emit("data", Buffer.from("Python 3.8.0\n"));
+            child.emit("close", 0);
+          });
+        } else {
+          queueMicrotask(() => child.emit("close", 0));
+        }
+        return child;
+      });
+      const { app, plugin } = fakeApp();
+      await saveSettings(app, plugin, createDefaultSettings());
+
+      const result = await bootstrapLocalServer(app, plugin);
+
+      expect(result.ok).toBe(false);
+      expect(result.error).toContain("no Python 3.10+ interpreter found on PATH");
+      expect(result.error).toContain("3.8");
+    });
   });
 
   it("surfaces the command's stderr on a non-zero exit (e.g. a real pip install failure)", async () => {

@@ -7,6 +7,7 @@ import { createAppStore } from "./appStore.js";
 import { createInitialAppState } from "./types.js";
 import { PluginDatabase } from "../storage/pluginDb.js";
 import { loadUndoHistory } from "../services/undoService.js";
+import { undoLastTransaction } from "./undo.js";
 import { loadReviewHistory } from "../services/reviewHistoryService.js";
 import { loadReviewEvents } from "../services/reviewEventsService.js";
 import {
@@ -99,6 +100,7 @@ import {
   resizeNote,
   setNoteColor,
   deleteNote,
+  importObsidianCanvas,
   placeNoteFromVault,
   renameNoteFilePath,
 } from "./actions.js";
@@ -6424,6 +6426,77 @@ describe("placeNoteFromVault (CLIENT-190 acceptance)", () => {
     await placeNoteFromVault(store, app, plugin, "Notes/Physics.md", { x: 0, y: 0 });
 
     expect(store.getState().canvas).toBeNull();
+  });
+});
+
+describe("importObsidianCanvas (CLIENT-256, docs/client/Canvas.md 'Importing an Obsidian Canvas')", () => {
+  const SAMPLE_CANVAS_FILE = JSON.stringify({
+    nodes: [
+      { id: "n1", type: "text", text: "Imported card", x: 10, y: 20, width: 250, height: 60 },
+      { id: "n2", type: "text", text: "Second card", x: 400, y: 20, width: 250, height: 60 },
+    ],
+    edges: [{ id: "e1", fromNode: "n1", toNode: "n2" }],
+  });
+
+  it("appends the converted content to the current Canvas's cards/groups/notes/edges, at the source file's own positions", () => {
+    const store = createAppStore();
+    store.setState({ canvas: canvasFixture() });
+
+    importObsidianCanvas(store, SAMPLE_CANVAS_FILE, { resolveColor: () => "#000000" });
+
+    const canvas = store.getState().canvas!;
+    const imported = canvas.cards.filter((c) => c.front === "Imported card" || c.front === "Second card");
+    expect(imported).toHaveLength(2);
+    expect(imported.find((c) => c.front === "Imported card")?.position).toEqual({ x: 10, y: 20 });
+    expect(canvas.edges.some((e) => e.type === "RELATED_TO")).toBe(true);
+  });
+
+  it("is additive, not a replace -- importing onto an already-populated Canvas keeps the existing cards", () => {
+    const store = createAppStore();
+    const existing = canvasFixture();
+    store.setState({ canvas: existing });
+    const originalCardCount = existing.cards.length;
+
+    importObsidianCanvas(store, SAMPLE_CANVAS_FILE, { resolveColor: () => "#000000" });
+
+    expect(store.getState().canvas!.cards.length).toBe(originalCardCount + 2);
+  });
+
+  it("mints fresh ids rather than reusing the source file's own node ids", () => {
+    const store = createAppStore();
+    store.setState({ canvas: canvasFixture() });
+
+    importObsidianCanvas(store, SAMPLE_CANVAS_FILE, { resolveColor: () => "#000000" });
+
+    const imported = store.getState().canvas!.cards.find((c) => c.front === "Imported card")!;
+    expect(imported.id).not.toBe("n1");
+  });
+
+  it("records an undo transaction, same as every other Canvas mutation", () => {
+    const store = createAppStore();
+    store.setState({ canvas: canvasFixture() });
+
+    importObsidianCanvas(store, SAMPLE_CANVAS_FILE, { resolveColor: () => "#000000" });
+
+    undoLastTransaction(store);
+    expect(store.getState().canvas!.cards.some((c) => c.front === "Imported card")).toBe(false);
+  });
+
+  it("is a no-op with no Canvas loaded", () => {
+    const store = createAppStore();
+
+    importObsidianCanvas(store, SAMPLE_CANVAS_FILE, { resolveColor: () => "#000000" });
+
+    expect(store.getState().canvas).toBeNull();
+  });
+
+  it("throws a readable error (rather than silently importing nothing) when the file isn't valid JSON", () => {
+    const store = createAppStore();
+    store.setState({ canvas: canvasFixture() });
+
+    expect(() => importObsidianCanvas(store, "not json{{{", { resolveColor: () => "#000000" })).toThrow(
+      /not a valid \.canvas file/,
+    );
   });
 });
 

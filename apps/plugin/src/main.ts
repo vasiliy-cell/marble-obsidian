@@ -11,7 +11,13 @@ import { startLocalServer, stopLocalServer, type LocalServerHandle, type StartLo
 import { fetchSettings } from "./services/settingsService.js";
 import { closePluginDatabase, openPluginDatabase } from "./services/dbService.js";
 import type { PluginDatabase } from "./storage/pluginDb.js";
-import { redoFocusedCanvas, startReviewFocusedCanvas, undoFocusedCanvas } from "./view/canvasCommands.js";
+import {
+  getFocusedCanvasStore,
+  redoFocusedCanvas,
+  startReviewFocusedCanvas,
+  undoFocusedCanvas,
+} from "./view/canvasCommands.js";
+import { ImportCanvasModal } from "./view/ImportCanvasModal.js";
 import { handleVaultDelete, handleVaultRename } from "./view/canvasFileEvents.js";
 
 export default class MarblePlugin extends Plugin {
@@ -147,6 +153,26 @@ export default class MarblePlugin extends Plugin {
         const outcome = startReviewFocusedCanvas(this.app);
         if (outcome === "nothing-due") new Notice("No cards are due for review.");
         else if (outcome === "no-canvas-focused") new Notice("Open a Marble canvas to start a review.");
+      },
+    });
+
+    // Import an Obsidian Canvas (CLIENT-256, docs/client/Canvas.md
+    // "Importing an Obsidian Canvas") — the command-palette entry point
+    // alongside ImportCanvasButton.tsx's own empty-Canvas call-to-action
+    // (that one only ever needs to open on an already-focused, already-
+    // empty Canvas; this one must work from the command palette against
+    // whatever Canvas happens to be focused, empty or not — importing is
+    // additive either way).
+    this.addCommand({
+      id: "marble-import-canvas",
+      name: "Marble: Import Obsidian Canvas",
+      callback: () => {
+        const store = getFocusedCanvasStore(this.app);
+        if (!store) {
+          new Notice("Open a Marble canvas to import into.");
+          return;
+        }
+        new ImportCanvasModal(this.app, this, store).open();
       },
     });
 

@@ -326,12 +326,19 @@ def build_cli_args(
     tool_schemas: list[dict],
     cwd: str,
     model: Optional[str],
+    effort: Optional[str] = None,
 ) -> list[str]:
     """Build the exact `claude` invocation argv (BACKEND-031 acceptance:
     "claude-cli invocation enables exactly Write, no --add-dir, no
     --mcp-config/--allowedTools/--strict-mcp-config"). Pure function of its
     inputs so it's testable without touching the filesystem or a subprocess.
     `CLAUDE_CLI_SPEC.build_args`.
+
+    `effort` (BACKEND-033) maps straight onto `claude`'s own `--effort <level>`
+    flag (confirmed via `claude --help`: "low, medium, high, xhigh, max") --
+    a real session-level option, distinct from the API-based Claude
+    provider's `thinking.budget_tokens` mechanism (`llm_provider.py`'s
+    `_claude_thinking_config`), which this CLI path never touches at all.
 
     `cwd` is accepted for signature parity with `AgentCLISpec.build_args`
     (codex's own builder turns it into a `-C` flag) but unused here -- claude
@@ -359,6 +366,8 @@ def build_cli_args(
     ]
     if model:
         args += ["--model", model]
+    if effort:
+        args += ["--effort", effort]
     args.append(user_prompt)
     return args
 
@@ -371,6 +380,7 @@ def build_codex_args(
     tool_schemas: list[dict],
     cwd: str,
     model: Optional[str],
+    effort: Optional[str] = None,
 ) -> list[str]:
     """Build the exact `codex exec` invocation argv (BACKEND-031 acceptance:
     "codex-cli invocation uses -C <scratch_dir> + --sandbox workspace-write,
@@ -378,7 +388,13 @@ def build_codex_args(
     unlike claude-cli, codex has a real "working root" flag (`-C`), so `cwd`
     is threaded into argv directly rather than only via a subprocess kwarg.
     `tool_schemas` is accepted for signature parity with `AgentCLISpec.
-    build_args` but unused -- same reasoning as `build_cli_args`."""
+    build_args` but unused -- same reasoning as `build_cli_args`.
+
+    `effort` (BACKEND-033) maps onto codex's own `-c model_reasoning_effort=`
+    config override (same `-c key=value` TOML-literal mechanism `model`
+    already used above) -- `codex exec --help` doesn't enumerate accepted
+    values the way claude's `--effort` does; `llm_provider.py`'s
+    `CODEX_CLI_EFFORT_LEVELS` documents exactly where this set came from."""
     del tool_schemas
     args = [
         cli_path,
@@ -393,6 +409,8 @@ def build_codex_args(
     ]
     if model:
         args += ["-c", f'model="{model}"']
+    if effort:
+        args += ["-c", f'model_reasoning_effort="{effort}"']
     args.append(f"{system_prompt}\n\n{user_prompt}")
     return args
 
@@ -574,6 +592,7 @@ class CLIAgentProvider(LLMProvider):
         provider_name: Optional[str] = None,
         cli_path: Optional[str] = None,
         model: Optional[str] = None,
+        effort: Optional[str] = None,
         timeout: float = TIMEOUT_SECONDS_DEFAULT,
     ) -> None:
         self._runner = runner if runner is not None else _RealCLIProcessRunner()
@@ -581,6 +600,7 @@ class CLIAgentProvider(LLMProvider):
         self.name = provider_name if provider_name is not None else f"{spec.cli_name}-cli"
         self._cli_path = cli_path if cli_path is not None else spec.default_cli_path
         self._model = model
+        self._effort = effort
         self._timeout = timeout
 
     def _invoke(self, *, system_prompt: str, user_prompt: str, tool_schemas: list[dict]) -> list[ReplyItem]:
@@ -593,6 +613,7 @@ class CLIAgentProvider(LLMProvider):
                 tool_schemas=tool_schemas,
                 cwd=scratch_dir,
                 model=self._model,
+                effort=self._effort,
             )
             try:
                 result = self._runner.run(args, timeout=self._timeout, cwd=scratch_dir)

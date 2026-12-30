@@ -184,6 +184,37 @@ def test_build_cli_args_puts_system_prompt_and_user_prompt_in_the_right_slots():
     assert args[-1] == "generate a card"
 
 
+# BACKEND-033: `--effort <level>`, confirmed against `claude --help`'s own
+# documented enum ("low, medium, high, xhigh, max").
+def test_build_cli_args_appends_effort_flag_when_set():
+    args = build_cli_args(
+        cli_path="claude",
+        system_prompt="be terse",
+        user_prompt="generate a card",
+        tool_schemas=CANONICAL_TOOL_SCHEMAS,
+        cwd="/tmp/scratch",
+        model=None,
+        effort="high",
+    )
+
+    effort_index = args.index("--effort")
+    assert args[effort_index + 1] == "high"
+
+
+def test_build_cli_args_omits_effort_flag_when_none():
+    args = build_cli_args(
+        cli_path="claude",
+        system_prompt="be terse",
+        user_prompt="generate a card",
+        tool_schemas=CANONICAL_TOOL_SCHEMAS,
+        cwd="/tmp/scratch",
+        model=None,
+        effort=None,
+    )
+
+    assert "--effort" not in args
+
+
 # ---------------------------------------------------------------------------
 # Parsing the stream-json event stream: text/usage/error only (BACKEND-031 --
 # Canvas operations no longer travel through this event stream at all).
@@ -611,6 +642,37 @@ def test_build_codex_args_puts_system_and_user_prompt_in_the_final_arg():
 
     assert "be terse" in args[-1]
     assert "generate a card" in args[-1]
+
+
+# BACKEND-033: `-c model_reasoning_effort="<level>"`, same `-c key=value`
+# TOML-literal mechanism `model` already used.
+def test_build_codex_args_appends_model_reasoning_effort_override_when_set():
+    args = build_codex_args(
+        cli_path="codex",
+        system_prompt="be terse",
+        user_prompt="generate a card",
+        tool_schemas=CANONICAL_TOOL_SCHEMAS,
+        cwd="/tmp/scratch",
+        model=None,
+        effort="high",
+    )
+
+    c_index = args.index("model_reasoning_effort=\"high\"")
+    assert args[c_index - 1] == "-c"
+
+
+def test_build_codex_args_omits_model_reasoning_effort_override_when_none():
+    args = build_codex_args(
+        cli_path="codex",
+        system_prompt="be terse",
+        user_prompt="generate a card",
+        tool_schemas=CANONICAL_TOOL_SCHEMAS,
+        cwd="/tmp/scratch",
+        model=None,
+        effort=None,
+    )
+
+    assert not any("model_reasoning_effort" in arg for arg in args)
 
 
 # ---------------------------------------------------------------------------

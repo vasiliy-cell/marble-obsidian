@@ -682,7 +682,10 @@ describe("Composer (CHAT-008)", () => {
         name: "gemini",
         label: "Gemini",
         configured: true,
-        models: ["gemini-flash-latest", "gemini-pro-latest"],
+        models: [
+          { name: "gemini-flash-latest", label: "Gemini Flash" },
+          { name: "gemini-pro-latest", label: "Gemini Pro" },
+        ],
         default_model: "gemini-flash-latest",
         effort_levels: null,
       },
@@ -690,7 +693,10 @@ describe("Composer (CHAT-008)", () => {
         name: "claude",
         label: "Claude",
         configured: true,
-        models: ["claude-sonnet-5", "claude-opus-5"],
+        models: [
+          { name: "claude-sonnet-5", label: "Claude Sonnet 5" },
+          { name: "claude-opus-5", label: "Claude Opus 5" },
+        ],
         default_model: "claude-sonnet-5",
         effort_levels: ["low", "medium", "high"],
       },
@@ -728,6 +734,20 @@ describe("Composer (CHAT-008)", () => {
         expect(select).not.toBeNull();
         expect(Array.from(select!.options).map((o) => o.value)).toEqual(["claude-sonnet-5", "claude-opus-5"]);
         expect(select!.value).toBe("claude-sonnet-5");
+        // Live-testing regression (2026-12-28): this fixture's own `models`
+        // used to be plain strings (`["claude-sonnet-5", ...]`), matching
+        // `ProviderInfo.models`' then-declared `string[]` type -- but the
+        // real backend has always sent `{name, label}[]` objects, and
+        // rendering one directly as JSX children throws "Objects are not
+        // valid as a React child" the instant a provider's models array is
+        // genuinely non-empty (never hit before claude-cli started
+        // reporting real models, BACKEND-033). The fixture above now
+        // matches the real shape; asserting display text here (not just
+        // `.value`) covers rendering `.label` correctly.
+        expect(Array.from(select!.options).map((o) => o.textContent)).toEqual([
+          "Claude Sonnet 5",
+          "Claude Opus 5",
+        ]);
         // CLIENT-226: the control row carrying this selector nests inside the
         // same shell as the textarea, below it rather than floating above it.
         expect(container.querySelector(".marble-composer__shell .marble-composer__footer")).not.toBeNull();
@@ -747,6 +767,32 @@ describe("Composer (CHAT-008)", () => {
         const select = effortSelect(container);
         expect(select).not.toBeNull();
         expect(Array.from(select!.options).map((o) => o.value)).toEqual(["low", "medium", "high"]);
+
+        vi.unstubAllGlobals();
+      });
+    });
+
+    // CLIENT-261 (live-testing report 2026-12-28, referencing a popular
+    // Obsidian AI-chat plugin's composer footer): the Effort pill shows a
+    // short "Effort: <level>" label, distinguishing it from the Model pill
+    // sitting right next to it (which shows a bare model name, no prefix) --
+    // the underlying `value` (what setChatEffort actually receives) stays
+    // the vendor's own level name unchanged; only the visible option text
+    // gains the prefix.
+    it("labels each Effort option as \"Effort: <level>\" without changing its underlying value", async () => {
+      await withContainer(async (container, root) => {
+        const { app, plugin } = fakeObsidianEnv();
+        await saveSettings(app, plugin, { ...createDefaultSettings(), provider: "claude" });
+        stubFetch(() => new Response(new ReadableStream({ start: (c) => c.close() }), { status: 200 }), providers);
+        await renderComposer(container, root, createAppStore(), app, plugin);
+        await flushMicrotasks();
+
+        const select = effortSelect(container);
+        expect(Array.from(select!.options).map((o) => o.textContent)).toEqual([
+          "Effort: low",
+          "Effort: medium",
+          "Effort: high",
+        ]);
 
         vi.unstubAllGlobals();
       });
@@ -777,6 +823,58 @@ describe("Composer (CHAT-008)", () => {
 
         expect(modelSelect(container)).toBeNull();
         expect(effortSelect(container)).toBeNull();
+
+        vi.unstubAllGlobals();
+      });
+    });
+
+    // Live-testing report 2026-12-28: a Composer that mounts while the local
+    // server is still auto-starting got the static offline fallback
+    // (`live: false`, always empty models/effort_levels for a CLI-agent
+    // provider) -- and since collapsing/expanding the chat panel never
+    // unmounts Composer, nothing afterward ever refetched, even once the
+    // server finished starting. A first fix (fixed-delay retries) was itself
+    // still a race against however long a real bootstrap actually takes --
+    // replaced with awaiting `ensureLocalServerRunning` (the same call
+    // `send` below already makes) before ever fetching `/providers` at all,
+    // which removes the race outright instead of guessing a timeout.
+    it("awaits ensureLocalServerRunning before fetching GET /providers, so a slow-starting server doesn't race the fetch", async () => {
+      await withContainer(async (container, root) => {
+        const { app, plugin } = fakeObsidianEnv();
+        await saveSettings(app, plugin, { ...createDefaultSettings(), provider: "claude" });
+        let providersCallCount = 0;
+        vi.stubGlobal(
+          "fetch",
+          vi.fn((url: unknown) => {
+            if (typeof url === "string" && url.includes("/providers")) {
+              providersCallCount += 1;
+              return Promise.resolve(providersResponse(providers, ""));
+            }
+            return Promise.resolve(new Response(new ReadableStream({ start: (c) => c.close() }), { status: 200 }));
+          }),
+        );
+        let resolveServerReady!: () => void;
+        const serverReady = new Promise<void>((resolve) => {
+          resolveServerReady = resolve;
+        });
+        (plugin as unknown as { ensureLocalServerRunning: () => Promise<boolean> }).ensureLocalServerRunning = () =>
+          serverReady.then(() => true);
+        await renderComposer(container, root, createAppStore(), app, plugin);
+        await flushMicrotasks();
+
+        // The server hasn't "finished starting" yet -- /providers must not
+        // have been called at all, not even once with a result that's
+        // about to be discarded.
+        expect(providersCallCount).toBe(0);
+        expect(modelSelect(container)).toBeNull();
+
+        resolveServerReady();
+        await flushMicrotasks();
+
+        expect(providersCallCount).toBe(1);
+        const select = modelSelect(container);
+        expect(select).not.toBeNull();
+        expect(Array.from(select!.options).map((o) => o.value)).toEqual(["claude-sonnet-5", "claude-opus-5"]);
 
         vi.unstubAllGlobals();
       });

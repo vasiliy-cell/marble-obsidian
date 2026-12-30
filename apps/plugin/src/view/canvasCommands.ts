@@ -19,8 +19,12 @@ interface CanvasLeafView {
 
 /** The focused Canvas view's store, or `null` when the active leaf isn't a
  * Marble view (docs/client/Client.md, "Undo / Redo": commands act "whenever
- * the Marble view has focus"). */
-function getFocusedCanvasStore(app: App): AppStore | null {
+ * the Marble view has focus"). Exported for "Marble: Import Obsidian
+ * Canvas" (main.ts, CLIENT-256) — the command-palette counterpart to
+ * ImportCanvasButton.tsx's own empty-Canvas call-to-action, which instead
+ * reads its store from React context since it's always rendered inside a
+ * focused Marble view already. */
+export function getFocusedCanvasStore(app: App): AppStore | null {
   const view = app.workspace.activeLeaf?.view as CanvasLeafView | undefined;
   if (!view || view.getViewType() !== VIEW_TYPE_CANVAS) return null;
   return view.getStore();

@@ -7,7 +7,7 @@
 // Nodes use the "card" custom node type (CardNode.tsx), which owns Markdown
 // rendering; colors are a later task (CLIENT-009/010/011) and not handled
 // here. Groups use the "group" custom node type (GroupNode.tsx).
-import { MarkerType, type Edge as FlowEdge, type Viewport as FlowViewport } from "@xyflow/react";
+import { MarkerType, Position as HandleSide, type Edge as FlowEdge, type Viewport as FlowViewport } from "@xyflow/react";
 import type { Canvas, Card, Edge, EdgeArrowStyle, Group, NoteNode, Position, ViewportState } from "@marble/types";
 import { ASSUMED_CARD_WIDTH, ASSUMED_CARD_HEIGHT } from "@marble/shared";
 import type { SelectionContext, SelectionState } from "../state/types.js";
@@ -153,10 +153,11 @@ export function notesToFlowNodes(
 // `sourceHandle`/`targetHandle` (CLIENT-064, docs/client/Canvas.md, "Manual
 // creation and deletion": "attached to the exact side dragged from and the
 // exact side dropped on") come straight from the Edge's own `fromSide`/
-// `toSide` when present. Left `undefined` for an AI-generated edge (which
-// never sets them) — React Flow then falls back to its own auto-chosen side,
-// exactly like before this task, since only manually-drawn edges record a
-// side at all.
+// `toSide` when present. An AI-generated edge never sets them -- CLIENT-224
+// (this function's own comment further below) computes a geometrically
+// sensible side instead of leaving both `undefined`, which used to make
+// React Flow fall back to the same hardcoded side on every node regardless
+// of where the other end actually was.
 //
 // CLIENT-088: every edge now renders through the "relationship" custom edge
 // type (MarbleEdge.tsx) rather than React Flow's own bundled default — that
@@ -212,6 +213,85 @@ export function notesToFlowNodes(
 // as the path's own `style.stroke` fallback below) rather than being
 // hardcoded to one fixed value.
 const DEFAULT_EDGE_STROKE = "var(--xy-edge-stroke, var(--xy-edge-stroke-default))";
+
+// CLIENT-224 (live-testing report: edges "bend badly"/"cut diagonally
+// across unrelated cards"). Root cause, confirmed by direct inspection of a
+// live-rendered map rather than guessed: CardNode.tsx/NoteNode.tsx each
+// declare four same-type (`type="source"`, loose `connectionMode`, see that
+// file's own comment) Handles, and `@xyflow/system`'s `getEdgePosition`
+// unconditionally reads a rendered edge's terminus from a node's own
+// `source`-typed handle bounds *regardless of which end of the edge it is*.
+// When `sourceHandle`/`targetHandle` are left `undefined` (true for every
+// AI-generated edge -- `fromSide`/`toSide` are a manually-drawn-edge-only
+// concept, see this function's own comment below), React Flow has no
+// signal to pick among the four and falls back to the first one registered
+// on each node -- "top" (CardNode.tsx's declaration order) on *both* ends,
+// independent of where the other node actually is. Two edges leaving the
+// same card toward two different directions therefore visually converge on
+// the exact same point before arcing out to each target, the "loop" shape
+// the project owner's screenshots showed. Rather than special-casing the
+// bezier curvature formula (which was never the actual defect -- CLIENT-140
+// already covered the ordinary straight-ish case), this computes which of
+// the four sides the two nodes' real relative position actually calls for.
+type EdgeEndpointRect = { x: number; y: number; width: number; height: number };
+
+function footprintRect(position: Position, size: { width: number; height: number } | undefined): EdgeEndpointRect {
+  return { x: position.x, y: position.y, width: size?.width ?? ASSUMED_CARD_WIDTH, height: size?.height ?? ASSUMED_CARD_HEIGHT };
+}
+
+/** Every Card/NoteNode's rect, keyed by id -- the only two node types that
+ * actually declare connectable Handles (GroupNode.tsx has none; an edge
+ * dangling on a Group id is a documented AI-misuse case already dropped
+ * elsewhere, `services/layoutEngine.ts`'s own `memberIdsByGroup`/dangling-
+ * edge handling). A card/note with no live entry here (a stale reference)
+ * simply has no lookup result, so its edge falls back to the previous
+ * undefined-handle behavior rather than crashing. */
+function buildEndpointRects(cards: Card[], notes: NoteNode[]): Map<string, EdgeEndpointRect> {
+  const rects = new Map<string, EdgeEndpointRect>();
+  for (const card of cards) rects.set(card.id, footprintRect(card.position, card.size));
+  for (const note of notes) rects.set(note.id, footprintRect(note.position, note.size));
+  return rects;
+}
+
+function rectCenter(rect: EdgeEndpointRect): { x: number; y: number } {
+  return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
+}
+
+/** The side of `from` that actually faces `to`'s center, picking whichever
+ * axis (horizontal/vertical) has the larger gap between the two centers --
+ * the same "dominant direction" heuristic most flow-chart tools use to pick
+ * a default connection side when the user hasn't chosen one explicitly. */
+function sideFacing(from: EdgeEndpointRect, to: EdgeEndpointRect): HandleSide {
+  const a = rectCenter(from);
+  const b = rectCenter(to);
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  if (Math.abs(dx) >= Math.abs(dy)) return dx >= 0 ? HandleSide.Right : HandleSide.Left;
+  return dy >= 0 ? HandleSide.Bottom : HandleSide.Top;
+}
+
+const OPPOSITE_SIDE: Record<HandleSide, HandleSide> = {
+  [HandleSide.Top]: HandleSide.Bottom,
+  [HandleSide.Bottom]: HandleSide.Top,
+  [HandleSide.Left]: HandleSide.Right,
+  [HandleSide.Right]: HandleSide.Left,
+};
+
+/** The source/target handle ids an edge with no user-chosen `fromSide`/
+ * `toSide` should resolve to -- `undefined` (today's fallback-to-"top"
+ * behavior) when either endpoint isn't a Card/NoteNode with a known rect. */
+function autoHandleSides(
+  fromId: string,
+  toId: string,
+  rects: Map<string, EdgeEndpointRect>,
+): { source: HandleSide | undefined; target: HandleSide | undefined } {
+  const fromRect = rects.get(fromId);
+  const toRect = rects.get(toId);
+  if (!fromRect || !toRect) return { source: undefined, target: undefined };
+  const source = sideFacing(fromRect, toRect);
+  return { source, target: OPPOSITE_SIDE[source] };
+}
+
 export function edgesToFlowEdges(
   edges: Edge[],
   pendingEdgeIds: ReadonlySet<string> = EMPTY_ID_SET,
@@ -221,8 +301,19 @@ export function edgesToFlowEdges(
   // `onAskAi` param applies unchanged here: optional, and left `undefined`
   // for every existing caller/test that predates this task.
   onAskAi?: () => void,
+  // CLIENT-224: optional and defaulted to empty so every existing caller/
+  // test that predates this task (no geometry available/relevant) keeps
+  // the previous undefined-handle behavior byte-for-byte.
+  cards: Card[] = [],
+  notes: NoteNode[] = [],
 ): FlowEdge[] {
+  const autoSideRects = buildEndpointRects(cards, notes);
   return edges.map((edge) => {
+    // Only consulted for whichever side the Edge itself didn't record --
+    // a manually-drawn edge's own `fromSide`/`toSide` (the exact side the
+    // user actually dragged from/dropped on) always wins over the
+    // geometric guess below.
+    const auto = edge.fromSide && edge.toSide ? null : autoHandleSides(edge.fromId, edge.toId, autoSideRects);
     // CLIENT-195 (docs/data-model/Edge.md): `arrowStyle` picks which ends
     // get the same arrowhead marker built above -- "none" strips it off
     // both ends, "both" adds a mirrored `markerStart`, and unset/"forward"
@@ -236,8 +327,8 @@ export function edgesToFlowEdges(
       type: "relationship",
       source: edge.fromId,
       target: edge.toId,
-      sourceHandle: edge.fromSide,
-      targetHandle: edge.toSide,
+      sourceHandle: edge.fromSide ?? auto?.source,
+      targetHandle: edge.toSide ?? auto?.target,
       label: edge.label,
       selected: selection.context.type === "edge" && selection.context.id === edge.id,
       style: edge.color ? { stroke: edge.color } : undefined,

@@ -80,6 +80,17 @@ describe("Marble's authored stylesheet (CLIENT-072: a real authored stylesheet, 
     expect(css).toMatch(/\.marble-composer__input:focus\s*{[^}]*outline: none;[^}]*box-shadow: none;/);
   });
 
+  // CLIENT-262 (live-testing report 2026-12-28): Obsidian's own base
+  // textarea styling paints a background-color on :focus, the same class of
+  // native-chrome leak the :hover rule above was already patched for --
+  // the field visibly read as a brighter white than the rest of the shell
+  // the moment it gained focus, even though the base rule already sets
+  // `background: transparent`.
+  it("re-asserts a transparent background on :focus, same leak-proofing as :hover (CLIENT-262)", () => {
+    const css = marbleCss;
+    expect(css).toMatch(/\.marble-composer__input:focus\s*{[^}]*background: transparent;/);
+  });
+
   it("blends the Composer shell's background toward the panel's own background instead of a stark full-contrast fill (CLIENT-133 acceptance, moved onto the shell by CLIENT-226)", () => {
     const css = marbleCss;
 
@@ -886,5 +897,74 @@ describe("Marble's authored stylesheet (CLIENT-072: a real authored stylesheet, 
 
     // Never a hardcoded hex color anywhere in the stylesheet.
     expect(css).not.toMatch(/#[0-9a-fA-F]{3,8}\b/);
+  });
+
+  // CLIENT-258 (live-testing report 2026-12-28): CLIENT-227's permanently-
+  // visible top-left placement still sat on top of the title text in
+  // practice -- hidden by default, revealed only on card hover, the same
+  // opacity-reveal convention this stylesheet already uses for the four
+  // connection Handles (`.marble-card-node-frame:hover .react-flow__handle`,
+  // tested above).
+  it("hides the flip button until the card is hovered, so it never permanently sits over the title (CLIENT-258 acceptance)", () => {
+    const css = marbleCss;
+    expect(css).toMatch(/\.marble-card-node__flip-button\s*{[^}]*opacity: 0;[^}]*pointer-events: none;/);
+    expect(css).toMatch(
+      /\.marble-card-node-frame:hover \.marble-card-node__flip-button\s*{[^}]*opacity: 1;[^}]*pointer-events: auto;/,
+    );
+  });
+
+  // CLIENT-261 (live-testing report 2026-12-28): the Model/Effort selectors
+  // render as a compact rounded pill (matching the composer shell's own
+  // translucent chrome) instead of Obsidian's generic `.dropdown` look.
+  it("styles the composer's Model/Effort selectors as a rounded pill (CLIENT-261 acceptance)", () => {
+    const css = marbleCss;
+    expect(css).toMatch(/\.marble-composer__pill-select\s*{[^}]*border-radius: 999px;/);
+    expect(css).toMatch(/\.marble-composer__pill-select\s*{[^}]*background-color: color-mix\(in srgb, var\(--background-secondary\)/);
+  });
+
+  // CLIENT-260 (live-testing report 2026-12-28): React Flow's own
+  // `<Controls>` (zoom in/out/fit-view) ships with hardcoded light/dark hex
+  // colors and flat square buttons -- unstyled library chrome next to every
+  // other floating control's translucent glass-chrome surface here.
+  it("restyles React Flow's zoom/pan Controls with the same glass-chrome surface as the rest of Marble's floating controls (CLIENT-260 acceptance)", () => {
+    const css = marbleCss;
+
+    expect(css).toMatch(/\.react-flow__controls\s*{[^}]*border-radius: 10px;[^}]*overflow: hidden;/);
+    expect(css).toMatch(
+      /\.react-flow__controls\s*{[^}]*background: color-mix\(in srgb, var\(--background-secondary\) 70%, transparent\);/,
+    );
+    expect(css).toMatch(/\.react-flow__controls\s*{[^}]*backdrop-filter: blur\(8px\);/);
+
+    // Buttons shed the library's hardcoded colors for theme-adaptive ones,
+    // and keep a visible separator between them without the wrapper's own
+    // rounded corners leaking a border past the last button.
+    expect(css).toMatch(/\.react-flow__controls-button\s*{[^}]*color: var\(--text-muted\);/);
+    expect(css).toMatch(/\.react-flow__controls-button\s*{[^}]*border-bottom: 1px solid var\(--background-modifier-border\);/);
+    expect(css).toMatch(/\.react-flow__controls-button:last-child\s*{\s*border-bottom: none;/);
+    expect(css).toMatch(/\.react-flow__controls-button:hover\s*{[^}]*color: var\(--text-normal\);/);
+
+    // Never a hardcoded hex color anywhere in the stylesheet.
+    expect(css).not.toMatch(/#[0-9a-fA-F]{3,8}\b/);
+  });
+
+  // CLIENT-260 follow-up (live-testing report 2026-12-30): the rule above
+  // still rendered Obsidian's own flat default button fill -- root-caused
+  // live to Obsidian's global `button:not(.clickable-icon)` reset (a
+  // higher-specificity element+pseudo-class selector) beating a bare
+  // `.react-flow__controls-button` class selector regardless of which one
+  // comes later in the stylesheet. Pins that every button-level rule is
+  // scoped under the `.react-flow__controls` ancestor (two classes), which
+  // clears that bar -- a future edit that "simplifies" this back to the
+  // bare class selector would silently reintroduce the bug.
+  it("scopes every Controls-button rule under its .react-flow__controls ancestor, so it outranks Obsidian's own button reset (CLIENT-260 follow-up)", () => {
+    const css = marbleCss;
+    expect(css).toMatch(/\.react-flow__controls \.react-flow__controls-button\s*{/);
+    expect(css).toMatch(/\.react-flow__controls \.react-flow__controls-button:last-child\s*{/);
+    expect(css).toMatch(/\.react-flow__controls \.react-flow__controls-button:hover\s*{/);
+    expect(css).toMatch(/\.react-flow__controls \.react-flow__controls-button svg\s*{/);
+    expect(css).toMatch(/\.react-flow__controls \.react-flow__controls-button:focus-visible\s*{/);
+    // The bare (losing) selector must never reappear on its own -- every
+    // match of the class has the ancestor immediately in front of it.
+    expect(css.match(/[^ ]\.react-flow__controls-button/g)).toBeNull();
   });
 });

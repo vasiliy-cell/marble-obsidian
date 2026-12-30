@@ -644,10 +644,92 @@ describe("edgesToFlowEdges", () => {
     expect(edges[0]).toMatchObject({ sourceHandle: "right", targetHandle: "left" });
   });
 
-  it("leaves sourceHandle/targetHandle undefined for an edge with no recorded side (AI-generated)", () => {
+  it("leaves sourceHandle/targetHandle undefined for an edge with no recorded side (AI-generated) when no card/note geometry is passed", () => {
     const edges = edgesToFlowEdges([makeEdge()]);
     expect(edges[0]?.sourceHandle).toBeUndefined();
     expect(edges[0]?.targetHandle).toBeUndefined();
+  });
+
+  // CLIENT-224 (live-testing report: edges "bend badly"/loop back on
+  // themselves): confirmed via direct inspection of a live-rendered map
+  // that every AI-generated edge was landing on the same hardcoded "top"
+  // handle on both ends regardless of where the other node actually was --
+  // this function's own comment above `autoHandleSides` has the full
+  // root-cause trace. These pin the fix: given the two endpoints' real
+  // positions, the Edge's own `fromSide`/`toSide` (AI-generated edges never
+  // set them) are resolved to whichever side actually faces the other node.
+  describe("auto-picks a geometrically sensible side for an AI-generated edge with no fromSide/toSide (CLIENT-224)", () => {
+    it("picks right/left for two cards offset mostly horizontally", () => {
+      const cards = [
+        makeCard({ id: "card-1", position: { x: 0, y: 0 } }),
+        makeCard({ id: "card-2", position: { x: 400, y: 10 } }),
+      ];
+      const edges = edgesToFlowEdges([makeEdge()], undefined, undefined, undefined, undefined, cards);
+      expect(edges[0]).toMatchObject({ sourceHandle: "right", targetHandle: "left" });
+    });
+
+    it("picks bottom/top for two cards offset mostly vertically", () => {
+      const cards = [
+        makeCard({ id: "card-1", position: { x: 0, y: 0 } }),
+        makeCard({ id: "card-2", position: { x: 10, y: 400 } }),
+      ];
+      const edges = edgesToFlowEdges([makeEdge()], undefined, undefined, undefined, undefined, cards);
+      expect(edges[0]).toMatchObject({ sourceHandle: "bottom", targetHandle: "top" });
+    });
+
+    it("picks the opposite side on the target from whatever side the source resolved to, for a vertically-offset pair in the other direction", () => {
+      const cards = [
+        makeCard({ id: "card-1", position: { x: 0, y: 400 } }),
+        makeCard({ id: "card-2", position: { x: 10, y: 0 } }),
+      ];
+      const edges = edgesToFlowEdges([makeEdge()], undefined, undefined, undefined, undefined, cards);
+      expect(edges[0]).toMatchObject({ sourceHandle: "top", targetHandle: "bottom" });
+    });
+
+    it("resolves a side for an edge whose endpoint is a NoteNode, not just Cards", () => {
+      const cards = [makeCard({ id: "card-1", position: { x: 0, y: 0 } })];
+      const notes = [makeNote({ id: "note-1", position: { x: 400, y: 10 } })];
+      const edges = edgesToFlowEdges(
+        [makeEdge({ fromId: "card-1", toId: "note-1" })],
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        cards,
+        notes,
+      );
+      expect(edges[0]).toMatchObject({ sourceHandle: "right", targetHandle: "left" });
+    });
+
+    it("still honors a manually-drawn edge's own recorded fromSide/toSide over the geometric guess", () => {
+      const cards = [
+        makeCard({ id: "card-1", position: { x: 0, y: 0 } }),
+        makeCard({ id: "card-2", position: { x: 400, y: 10 } }),
+      ];
+      const edges = edgesToFlowEdges(
+        [makeEdge({ fromSide: "top", toSide: "bottom" })],
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        cards,
+      );
+      expect(edges[0]).toMatchObject({ sourceHandle: "top", targetHandle: "bottom" });
+    });
+
+    it("falls back to undefined for an edge referencing a card that doesn't exist, without crashing", () => {
+      const cards = [makeCard({ id: "card-1", position: { x: 0, y: 0 } })];
+      const edges = edgesToFlowEdges(
+        [makeEdge({ fromId: "card-1", toId: "missing-card" })],
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        cards,
+      );
+      expect(edges[0]?.sourceHandle).toBeUndefined();
+      expect(edges[0]?.targetHandle).toBeUndefined();
+    });
   });
 });
 

@@ -254,4 +254,43 @@ describe("computeAutoLayout", () => {
       }
     }
   });
+
+  // CLIENT-257 (live-testing report 2026-12-28: a real generated map's cards
+  // "sat in flat undifferentiated rows, no visible hierarchy"): proves the
+  // layout engine now produces a genuinely tree-shaped arrangement -- not
+  // just non-overlapping -- for a graph with real branching (one root, two
+  // children, one grandchild under the first child).
+  it("arranges a tree-shaped graph with visible depth and branching, not a flat row (CLIENT-257)", async () => {
+    const cards = [
+      cardFixture({ id: "root" }),
+      cardFixture({ id: "child-a" }),
+      cardFixture({ id: "child-b" }),
+      cardFixture({ id: "grandchild" }),
+    ];
+    const edges = [
+      edgeFixture({ id: "e1", fromId: "root", toId: "child-a" }),
+      edgeFixture({ id: "e2", fromId: "root", toId: "child-b" }),
+      edgeFixture({ id: "e3", fromId: "child-a", toId: "grandchild" }),
+    ];
+    const canvas = canvasFixture({ cards, edges });
+
+    const result = await computeAutoLayout(canvas);
+    const byId = new Map(result.cards.map((card) => [card.id, card]));
+    const root = byId.get("root")!;
+    const childA = byId.get("child-a")!;
+    const childB = byId.get("child-b")!;
+    const grandchild = byId.get("grandchild")!;
+
+    // Depth is visible along the layout direction: each generation sits
+    // strictly further along than its parent's.
+    expect(childA.position.x).toBeGreaterThan(root.position.x);
+    expect(childB.position.x).toBeGreaterThan(root.position.x);
+    expect(grandchild.position.x).toBeGreaterThan(childA.position.x);
+
+    // Siblings share their parent's depth (same generation) but branch
+    // apart on the cross axis -- a flat single-file row would instead put
+    // every card at a different depth, one after another.
+    expect(childA.position.x).toBe(childB.position.x);
+    expect(childA.position.y).not.toBe(childB.position.y);
+  });
 });

@@ -74,7 +74,10 @@ describe("fetchProviderOptions (CLIENT-200)", () => {
               name: "gemini",
               label: "Gemini",
               configured: true,
-              models: ["gemini-flash-latest", "gemini-pro-latest"],
+              models: [
+                { name: "gemini-flash-latest", label: "Gemini Flash" },
+                { name: "gemini-pro-latest", label: "Gemini Pro" },
+              ],
               default_model: "gemini-flash-latest",
               effort_levels: null,
             },
@@ -82,7 +85,10 @@ describe("fetchProviderOptions (CLIENT-200)", () => {
               name: "claude",
               label: "Claude",
               configured: true,
-              models: ["claude-sonnet-5", "claude-opus-5"],
+              models: [
+                { name: "claude-sonnet-5", label: "Claude Sonnet 5" },
+                { name: "claude-opus-5", label: "Claude Opus 5" },
+              ],
               default_model: "claude-sonnet-5",
               effort_levels: ["low", "medium", "high"],
             },
@@ -96,12 +102,18 @@ describe("fetchProviderOptions (CLIENT-200)", () => {
     const result = await fetchProviderOptions(null, "http://127.0.0.1:8000");
 
     expect(result.providers.find((p) => p.name === "gemini")).toMatchObject({
-      models: ["gemini-flash-latest", "gemini-pro-latest"],
+      models: [
+        { name: "gemini-flash-latest", label: "Gemini Flash" },
+        { name: "gemini-pro-latest", label: "Gemini Pro" },
+      ],
       default_model: "gemini-flash-latest",
       effort_levels: null,
     });
     expect(result.providers.find((p) => p.name === "claude")).toMatchObject({
-      models: ["claude-sonnet-5", "claude-opus-5"],
+      models: [
+        { name: "claude-sonnet-5", label: "Claude Sonnet 5" },
+        { name: "claude-opus-5", label: "Claude Opus 5" },
+      ],
       default_model: "claude-sonnet-5",
       effort_levels: ["low", "medium", "high"],
     });

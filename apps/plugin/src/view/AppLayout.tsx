@@ -61,6 +61,7 @@ import { Composer } from "./Composer.js";
 import { ContextPills } from "./ContextPills.js";
 import { ErrorBoundary } from "./ErrorBoundary.js";
 import { PanelToggleChevronIcon } from "./icons.js";
+import { ImportCanvasButton } from "./ImportCanvasButton.js";
 import { KnowledgePanel } from "./KnowledgePanel.js";
 import { ReviewSummary } from "./ReviewSummary.js";
 import { StartReviewButton } from "./StartReviewButton.js";
@@ -217,6 +218,9 @@ export function AppLayout(): React.JSX.Element {
         <ErrorBoundary label="Review">
           <StartReviewButton />
           <ReviewSummary />
+        </ErrorBoundary>
+        <ErrorBoundary label="Import Canvas">
+          <ImportCanvasButton />
         </ErrorBoundary>
       </div>
       <div

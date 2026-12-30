@@ -21,3 +21,11 @@ apps/plugin/server/
 
 .DS_Store
 .claude/settings.local.json
+
+# personal local tooling, not part of Marble
+marble-progress-dashboard.py
+
+# standalone nested git repo: the clean public-release export (own .git,
+# no progress.txt/tasks.json/ralph.sh/.claude/docker internals) -- never
+# part of this repo's own history
+release-repo/

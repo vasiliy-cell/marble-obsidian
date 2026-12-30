@@ -66,26 +66,70 @@ function runCommand(command: string, args: string[], options: { cwd?: string; en
   });
 }
 
-/** Candidate Python binary names to probe, newest first -- `python3` alone
- * resolves to whatever a machine's PATH puts first, which on many real Macs
- * (confirmed live, 2026-08-31: a stock macOS install's `/usr/bin/python3`)
- * is a years-old Python 3.9 even when a newer interpreter is also installed
- * (e.g. via Homebrew) further down PATH. `apps/server`'s own source uses
- * PEP 604 `X | None` union syntax without `from __future__ import
- * annotations` (url_parsing.py, among others) -- a real syntax/runtime
- * requirement of Python 3.10+, not just the "3.11+" docs/backend/
- * LocalHost.md states as a recommended floor. */
-const PYTHON_CANDIDATES = ["python3.13", "python3.12", "python3.11", "python3.10", "python3"];
+/** A candidate interpreter invocation -- `command` is what gets spawned,
+ * `versionArgs` are extra args that must precede whatever the caller
+ * appends afterward (e.g. `-m venv ...`). Plain binary names (macOS/Linux)
+ * have no prefix; Windows's `py` launcher needs `-3.11` etc. ahead of the
+ * real arguments to pick a specific interpreter. */
+interface PythonCandidate {
+  command: string;
+  versionArgs: string[];
+}
+
+/** Candidates to probe, newest first. `python3` alone resolves to whatever
+ * a machine's PATH puts first, which on many real Macs (confirmed live,
+ * 2026-08-31: a stock macOS install's `/usr/bin/python3`) is a years-old
+ * Python 3.9 even when a newer interpreter is also installed (e.g. via
+ * Homebrew) further down PATH. `apps/server`'s own source uses PEP 604
+ * `X | None` union syntax without `from __future__ import annotations`
+ * (url_parsing.py, among others) -- a real syntax/runtime requirement of
+ * Python 3.10+, not just the "3.11+" docs/backend/LocalHost.md states as a
+ * recommended floor.
+ *
+ * Windows candidates use the `py` launcher (installed on PATH by the
+ * official python.org installer by default, unlike a bare `python3.11.exe`
+ * naming scheme which doesn't exist on Windows) with an explicit version
+ * flag first, newest first, then bare `py`/`python` as a last resort --
+ * mirrors the Mac/Linux "probe several, pick the newest that's new enough"
+ * strategy instead of the previous blind `return "python"` with zero
+ * version check, which gave a confusing low-level spawn/ENOENT failure deep
+ * in `pip install` instead of this function's actionable error whenever a
+ * machine had no Python at all (not uncommon on a clean Windows install) or
+ * only the Microsoft Store's placeholder `python.exe` stub.
+ *
+ * A function (not a module-level constant) so it reads `process.platform`
+ * fresh on every call -- lets tests flip platforms between cases without
+ * needing a module reset. */
+function pythonCandidates(): PythonCandidate[] {
+  return process.platform === "win32"
+    ? [
+        { command: "py", versionArgs: ["-3.13"] },
+        { command: "py", versionArgs: ["-3.12"] },
+        { command: "py", versionArgs: ["-3.11"] },
+        { command: "py", versionArgs: ["-3.10"] },
+        { command: "py", versionArgs: [] },
+        { command: "python", versionArgs: [] },
+      ]
+    : [
+        { command: "python3.13", versionArgs: [] },
+        { command: "python3.12", versionArgs: [] },
+        { command: "python3.11", versionArgs: [] },
+        { command: "python3.10", versionArgs: [] },
+        { command: "python3", versionArgs: [] },
+      ];
+}
 const MINIMUM_PYTHON_MINOR = 10;
 
-/** Runs `candidate --version` and returns its parsed `[major, minor]`, or
- * `null` if the binary doesn't exist on PATH or its output doesn't parse --
- * both are simply "not a candidate," never a thrown error (a missing
- * `python3.12` on a machine that only has `python3` is the normal case, not
- * a failure). */
-function probePythonVersion(candidate: string): Promise<[number, number] | null> {
+/** Runs `candidate --version` (with `versionArgs` spliced in ahead of it,
+ * for the Windows `py -3.11 --version` shape) and returns its parsed
+ * `[major, minor]`, or `null` if the binary doesn't exist on PATH, the
+ * requested version isn't installed under `py`, or its output doesn't
+ * parse -- all three are simply "not a candidate," never a thrown error (a
+ * missing `python3.12`/`py -3.12` on a machine that only has `python3`/
+ * `py -3.11` is the normal case, not a failure). */
+function probePythonVersion(candidate: PythonCandidate): Promise<[number, number] | null> {
   return new Promise((resolve) => {
-    const child = spawn(candidate, ["--version"]);
+    const child = spawn(candidate.command, [...candidate.versionArgs, "--version"]);
     let output = "";
     child.stdout?.on("data", (chunk: Buffer) => (output += chunk.toString()));
     child.stderr?.on("data", (chunk: Buffer) => (output += chunk.toString()));
@@ -100,22 +144,25 @@ function probePythonVersion(candidate: string): Promise<[number, number] | null>
 }
 
 /** Picks the newest available Python 3.10+ interpreter on PATH -- see
- * `PYTHON_CANDIDATES`'s own comment for why `python3` alone isn't reliable.
+ * `pythonCandidates`'s own comment for why a single bare binary name isn't
+ * reliable on either platform. Returns the command plus any version-
+ * selecting prefix args the caller must splice in ahead of its own args
+ * (empty on macOS/Linux; `["-3.11"]` etc. for Windows's `py` launcher).
  * Throws a specific, actionable error (surfaced verbatim in a Notice) if
- * every candidate is either missing or too old, rather than letting a stale
- * Python silently create a venv that only fails much later, deep inside
- * `pip install`/`alembic upgrade head`/a runtime import error that reads
- * like an unrelated dependency problem. */
-async function findSuitablePythonBin(): Promise<string> {
-  if (process.platform === "win32") return "python";
-  const tooOld: Array<{ candidate: string; version: [number, number] }> = [];
-  for (const candidate of PYTHON_CANDIDATES) {
+ * every candidate is either missing or too old, rather than letting a
+ * stale/absent Python silently create a venv that only fails much later,
+ * deep inside `pip install`/`alembic upgrade head`/a runtime import error
+ * that reads like an unrelated dependency problem. */
+async function findSuitablePythonBin(): Promise<PythonCandidate> {
+  const tooOld: Array<{ candidate: PythonCandidate; version: [number, number] }> = [];
+  for (const candidate of pythonCandidates()) {
     const version = await probePythonVersion(candidate);
     if (!version) continue;
     if (version[0] === 3 && version[1] >= MINIMUM_PYTHON_MINOR) return candidate;
     tooOld.push({ candidate, version });
   }
-  const seenVersions = tooOld.map(({ candidate, version }) => `${candidate} (${version[0]}.${version[1]})`).join(", ");
+  const describe = ({ command, versionArgs }: PythonCandidate): string => [command, ...versionArgs].join(" ");
+  const seenVersions = tooOld.map(({ candidate, version }) => `${describe(candidate)} (${version[0]}.${version[1]})`).join(", ");
   throw new Error(
     tooOld.length > 0
       ? `no Python 3.${MINIMUM_PYTHON_MINOR}+ interpreter found on PATH -- found only ${seenVersions}. Install a newer Python (e.g. via python.org or Homebrew) and make sure it's on PATH.`
@@ -191,7 +238,7 @@ export async function bootstrapLocalServer(
       notify("Marble: looking for a suitable Python interpreter...");
       const pythonBin = await findSuitablePythonBin();
       notify("Marble: creating a local Python environment...");
-      await runCommand(pythonBin, ["-m", "venv", venvDir]);
+      await runCommand(pythonBin.command, [...pythonBin.versionArgs, "-m", "venv", venvDir]);
     }
 
     notify("Marble: installing local server dependencies (this can take a minute)...");

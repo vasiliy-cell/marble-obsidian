@@ -77,11 +77,24 @@ function buildElkGraph(canvas: Canvas, membersByGroup: Map<string, string[]>): E
   return {
     id: "root",
     layoutOptions: {
-      "elk.algorithm": "layered",
+      // CLIENT-257 (live-testing report 2026-12-28, screenshots of a real
+      // generated map: cards sat in flat undifferentiated rows, no visible
+      // "start here"/hierarchy): `layered`'s Sugiyama-style layer stacking
+      // reads as a grid, not a root branching into sub-concepts -- `mrtree`
+      // is a literal tree layout (one node's children fan out from it
+      // directly, confirmed by experiment: siblings land at the same
+      // depth-coordinate along `elk.direction` but spread across the cross
+      // axis, exactly the "root at one end, children branching outward"
+      // shape asked for) and tolerates the same non-tree-shaped graphs
+      // `layered` had to (an AI-generated graph is never guaranteed to be a
+      // strict tree -- cycles/diamonds/disconnected nodes all still laid
+      // out without crashing, confirmed by experiment). `elk.layered.*`
+      // options are `layered`-only and silently inert under a different
+      // algorithm -- dropped rather than left as dead config.
+      "elk.algorithm": "mrtree",
       "elk.direction": "RIGHT",
       "elk.hierarchyHandling": "INCLUDE_CHILDREN",
       "elk.spacing.nodeNode": String(CARD_SPACING),
-      "elk.layered.spacing.nodeNodeBetweenLayers": String(CARD_SPACING * 1.5),
     },
     children: [...groupNodes, ...ungroupedCardNodes],
     edges: validEdges.map((edge) => ({

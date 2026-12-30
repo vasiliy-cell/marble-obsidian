@@ -1025,13 +1025,34 @@ def test_claude_registry_entry_exposes_models_default_and_effort_levels():
     assert spec.effort_levels == CLAUDE_EFFORT_LEVELS
 
 
-@pytest.mark.parametrize("name", ["claude-cli", "cli-agent", "codex-cli"])
-def test_cli_agent_registry_entries_have_empty_models_and_null_default_and_effort(name):
+@pytest.mark.parametrize("name", ["claude-cli", "cli-agent"])
+def test_claude_cli_registry_entries_advertise_real_model_aliases_and_effort_levels(name):
+    # BACKEND-033: these used to always be empty/None/None -- now the CLI's
+    # own documented `--model`/`--effort` options (claude-cli), confirmed
+    # against `claude --help`, not guessed.
+    from marble_server.llm_provider import CLAUDE_CLI_EFFORT_LEVELS, CLAUDE_CLI_MODELS
+
     spec = get_provider_spec(name)
+
+    assert spec.models == CLAUDE_CLI_MODELS
+    assert spec.default_model == "sonnet"
+    assert spec.effort_levels == CLAUDE_CLI_EFFORT_LEVELS
+
+
+def test_codex_cli_registry_entry_advertises_effort_levels_but_no_models():
+    # BACKEND-033: codex's `--effort` equivalent (`-c
+    # model_reasoning_effort=`) gets real effort_levels (OpenAI's own
+    # standard reasoning_effort vocabulary); `models` stays empty since codex
+    # has no equivalent stable alias system the way claude's `--model` does
+    # -- guessing a hardcoded model id risks a broken invocation, worse than
+    # not offering a picker.
+    from marble_server.llm_provider import CODEX_CLI_EFFORT_LEVELS
+
+    spec = get_provider_spec("codex-cli")
 
     assert spec.models == []
     assert spec.default_model is None
-    assert spec.effort_levels is None
+    assert spec.effort_levels == CODEX_CLI_EFFORT_LEVELS
 
 
 def test_gemini_from_env_falls_back_to_the_default_model_when_omitted(monkeypatch):

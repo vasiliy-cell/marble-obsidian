@@ -121,10 +121,31 @@ export function Composer(): React.JSX.Element {
   // CLIENT-206's Settings dropdown already uses (`fetchProviderOptions`) --
   // once on mount, matching Settings' own one-fetch-per-open behavior rather
   // than adding a live-reactive subscription neither surface has today.
+  //
+  // Live-testing report 2026-12-28: a Composer that mounts (chat panel
+  // opened) while the local server is still auto-starting (`autoStartLocal
+  // ServerOnLaunch`, `localServerBootstrap.ts`) got `fetchProviderOptions`'s
+  // `live: false` static fallback (always `models: []`/`effort_levels:
+  // null` for a CLI-agent provider) -- and since collapsing/expanding the
+  // chat panel never unmounts Composer (CSS-only, `--collapsed`), nothing
+  // the user did afterward ever refetched, even once the server finished
+  // starting. A first fix tried a few short-delay retries, but a real
+  // from-scratch bootstrap (venv + pip install + migrations, not just a
+  // process start) can take well past any fixed timeout -- guessing a
+  // longer one just moves the same race further out. `ensureLocalServerRunning`
+  // (`send`'s own call below uses the identical pattern) is the actual
+  // "wait until the server is really ready" signal already built for exactly
+  // this -- health-checks first (a no-op once it's already up, so repeat
+  // mounts don't redo any of this), bootstraps/starts and only resolves once
+  // that's done or has definitively failed. Awaiting it before the fetch
+  // removes the race outright instead of out-guessing its timing.
   useEffect(() => {
     let cancelled = false;
     void (async () => {
       const settings = await fetchSettings(app, plugin);
+      const { showNotice } = await import("./notice.js");
+      await plugin.ensureLocalServerRunning?.(showNotice);
+      if (cancelled) return;
       const result = await fetchProviderOptions(null, settings.apiBaseUrl);
       if (cancelled) return;
       setProviderSelection({ status: "loaded", provider: currentProviderInfo(result, settings.provider) });
@@ -267,26 +288,27 @@ export function Composer(): React.JSX.Element {
             <div className="marble-composer__footer-controls">
               {modelOptions.length > 0 && (
                 <select
-                  className="marble-composer__model-select dropdown"
+                  className="marble-composer__model-select marble-composer__pill-select"
                   value={resolvedModel ?? ""}
                   onChange={(event) => setChatModel(store, event.target.value)}
                 >
-                  {modelOptions.map((modelName) => (
-                    <option key={modelName} value={modelName}>
-                      {modelName}
+                  {modelOptions.map((model) => (
+                    <option key={model.name} value={model.name}>
+                      {model.label}
                     </option>
                   ))}
                 </select>
               )}
               {effortOptions && (
                 <select
-                  className="marble-composer__effort-select dropdown"
+                  className="marble-composer__effort-select marble-composer__pill-select"
                   value={resolvedEffort ?? ""}
                   onChange={(event) => setChatEffort(store, event.target.value)}
+                  aria-label="Effort"
                 >
                   {effortOptions.map((level) => (
                     <option key={level} value={level}>
-                      {level}
+                      {`Effort: ${level}`}
                     </option>
                   ))}
                 </select>

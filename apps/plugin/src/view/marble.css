@@ -386,15 +386,56 @@
 
 /* Small, quiet selectors nested in the shell (Chat.md, "Model & effort
  * selection": "two small selectors") rather than full-size dropdowns, per
- * the same Claude-composer research ("small text (~12-13px)"). Only
- * \`height\`/\`font-size\` are touched, never the \`background\`/\`border\`
- * shorthands \`.dropdown\`'s own chevron background-image depends on
- * (CLIENT-228's own comment on \`select.marble-settings-row__control.dropdown\`
- * flags the same shorthand-wipes-background-image risk). */
+ * the same Claude-composer research ("small text (~12-13px)"). */
 .marble-composer__model-select,
 .marble-composer__effort-select {
   height: 24px;
   font-size: 0.85em;
+}
+
+/* CLIENT-261 (live-testing report 2026-12-28, referencing a popular
+ * Obsidian AI-chat plugin's composer footer: a compact pill row, not a pair
+ * of generic native dropdowns): these used Obsidian's own \`.dropdown\` class
+ * before -- correct, theme-matched chrome, but visually identical to every
+ * other native select in the app, not a distinct "chip" reading as part of
+ * the composer's own chrome. Deliberately does *not* touch \`appearance\`
+ * (unlike \`.dropdown\`'s own native chevron, a hand-rolled replacement
+ * chevron drawn via an SVG \`background-image\` can't pick up \`currentColor\`
+ * from this element's own \`color\` -- that's only true for an inline \`<svg>\`,
+ * not one referenced through \`url(...)\`, so it would need a hardcoded,
+ * non-theme-adaptive color baked into the data URI; Marble's own design
+ * direction avoids hardcoded colors wherever a theme-driven alternative
+ * exists). Leaving \`appearance\` alone keeps Chromium's own native arrow
+ * (Marble only ever runs inside Obsidian's own Electron/Chromium shell, so
+ * there's no cross-browser chevron-rendering inconsistency to worry about)
+ * while still fully overriding border/background/radius/padding for the
+ * pill shape -- the one combination that gets a distinct, theme-adaptive
+ * "chip" look without reinventing the chevron. Still a real \`<select>\`
+ * underneath -- native keyboard/screen-reader support for free, nothing
+ * reimplemented -- so Model/Effort stay exactly as provider-agnostic as
+ * before (CLIENT-217): this is a presentation-only change, the options
+ * rendered are still whatever the resolved provider's own \`models\`/
+ * \`effort_levels\` report. */
+.marble-composer__pill-select {
+  border: 1px solid color-mix(in srgb, var(--background-modifier-border) 70%, transparent);
+  border-radius: 999px;
+  background-color: color-mix(in srgb, var(--background-secondary) 60%, transparent);
+  padding: 0 8px;
+  color: var(--text-muted);
+  cursor: pointer;
+  max-width: 140px;
+  text-overflow: ellipsis;
+  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
+}
+
+.marble-composer__pill-select:hover {
+  background-color: color-mix(in srgb, var(--background-secondary) 85%, transparent);
+  color: var(--text-normal);
+}
+
+.marble-composer__pill-select:focus-visible {
+  outline: none;
+  border-color: var(--background-modifier-border-focus);
 }
 
 /* CLIENT-226: the reintroduced Send button -- a small circular
@@ -481,6 +522,7 @@
 .marble-composer__input:focus {
   outline: none;
   box-shadow: none;
+  background: transparent;
 }
 
 /* Live-testing report 2026-09-10: Obsidian's own base textarea styling
@@ -2181,8 +2223,27 @@
   font-size: 12px;
   line-height: 1;
   cursor: pointer;
-  transition: box-shadow 150ms ease, background 150ms ease, color 150ms ease, transform 150ms ease,
-    border-color 150ms ease;
+  /* CLIENT-258 (live-testing report 2026-12-28, after CLIENT-227's
+   * permanently-visible top-left placement still visibly sat on top of the
+   * title): hidden by default, revealed only on card hover -- the same
+   * opacity-reveal convention this file already uses for the four
+   * connection Handles (`.marble-card-node-frame:hover .react-flow__handle`
+   * below), so there's nothing sitting over the title to read around while
+   * just looking at the card. `pointer-events: none` while hidden, unlike
+   * the Handles' own opacity-only approach (their `connectionindicator`
+   * class already grants `pointer-events: all` deliberately) -- this is a
+   * plain `<button>` with no such requirement, and an invisible-but-
+   * clickable button sitting over the title text would still intercept
+   * clicks/text-selection aimed at the title underneath it. */
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 120ms ease, box-shadow 150ms ease, background 150ms ease, color 150ms ease,
+    transform 150ms ease, border-color 150ms ease;
+}
+
+.marble-card-node-frame:hover .marble-card-node__flip-button {
+  opacity: 1;
+  pointer-events: auto;
 }
 
 /* The flip icon (icons.tsx's \`FlipCardIcon\`, a two-headed arrow that maps
@@ -2219,6 +2280,79 @@
   outline: none;
   box-shadow: 0 0 0 2px var(--background-primary), 0 0 0 4px var(--interactive-accent),
     0 1px 4px var(--background-modifier-box-shadow, rgba(0, 0, 0, 0.1));
+}
+
+/* CLIENT-260 (live-testing report 2026-12-28, screenshot: the bottom-left
+ * zoom-in/zoom-out/fit-view stack): React Flow's own `<Controls>` ships with
+ * hardcoded light/dark hex colors (`style.css`'s `--xy-controls-*-default`
+ * variables) and square, flat-bordered buttons -- unstyled library chrome
+ * next to every other floating control here, which all use the same
+ * translucent-blurred-surface language (the flip button above, the
+ * selection toolbar). Overriding `.react-flow__controls`/`-button` directly
+ * (not the `--xy-controls-*` custom properties) wins on load order alone --
+ * esbuild.config.mjs concatenates this file straight after @xyflow/react's
+ * own stylesheet, so an equal-specificity rule here already beats theirs,
+ * exactly the same trick CLIENT-089's own comment above documents for
+ * resetting the library's reserved "group" node defaults. `overflow: hidden`
+ * on the wrapper clips the (still square) buttons into its own rounded
+ * corners, the same "rounded container, flat children clipped inside" shape
+ * CardNode's image/GroupNode's fill already use -- no change to the buttons'
+ * own box model, so the library's internal size math (and therefore the
+ * icons' alignment) is untouched. Functionality (`showInteractive={false}`
+ * passed at the call site, zoom in/out/fit-view) is completely unaffected --
+ * styling only.
+ *
+ * CLIENT-260 follow-up (live-testing report 2026-12-30, project owner:
+ * "кнопки некрасивые" -- still showed Obsidian's own flat default button
+ * fill, not this file's intended glass-chrome look): root-caused live via
+ * chrome-devtools-mcp -- equal-specificity "load order wins" from the
+ * paragraph above was true for the `.react-flow__controls` wrapper (which
+ * only ever competes with @xyflow/react's own same-specificity rule) but
+ * false for the per-button rules below, which ALSO have to beat Obsidian's
+ * own global `button:not(.clickable-icon)` reset -- a higher-specificity
+ * element+pseudo-class selector (0,1,1) than a bare single class (0,1,0),
+ * so it won regardless of source order, leaving every button on Obsidian's
+ * own flat `--interactive-normal` fill the whole time. Rescoped every
+ * button-level rule under the `.react-flow__controls` ancestor (two
+ * classes, 0,2,0) to clear that bar with margin rather than just tying it. */
+.react-flow__controls {
+  border-radius: 10px;
+  overflow: hidden;
+  border: 1px solid var(--background-modifier-border);
+  background: color-mix(in srgb, var(--background-secondary) 70%, transparent);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  box-shadow: 0 2px 8px var(--background-modifier-box-shadow, rgba(0, 0, 0, 0.15));
+}
+
+.react-flow__controls .react-flow__controls-button {
+  background: transparent;
+  border: none;
+  border-bottom: 1px solid var(--background-modifier-border);
+  color: var(--text-muted);
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.react-flow__controls .react-flow__controls-button:last-child {
+  border-bottom: none;
+}
+
+.react-flow__controls .react-flow__controls-button:hover {
+  background: color-mix(in srgb, var(--background-secondary) 85%, transparent);
+  color: var(--text-normal);
+}
+
+.react-flow__controls .react-flow__controls-button svg {
+  fill: currentColor;
+}
+
+.react-flow__controls .react-flow__controls-button:focus:not(:focus-visible) {
+  outline: none;
+}
+
+.react-flow__controls .react-flow__controls-button:focus-visible {
+  outline: 2px solid var(--interactive-accent);
+  outline-offset: -2px;
 }
 
 /* CLIENT-084 addendum (docs/client/Canvas.md, "Card flip": the Front/Back

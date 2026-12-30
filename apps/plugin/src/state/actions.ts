@@ -48,6 +48,11 @@ import {
 import { buildReviewQueue, createEmptyGradeCounts, gradeCard, type Grade } from "../services/reviewEngine.js";
 import { applyToolCall, startPendingCanvas } from "../services/pendingCanvas.js";
 import { computeAutoLayout } from "../services/layoutEngine.js";
+import {
+  convertObsidianCanvas,
+  parseObsidianCanvas,
+  type CanvasImportOptions,
+} from "../services/canvasImport.js";
 import { animateCanvasTo } from "./layoutAnimation.js";
 import { createUndoPersistence } from "../services/undoService.js";
 import { createReviewHistoryPersistence } from "../services/reviewHistoryService.js";
@@ -1468,7 +1473,7 @@ export function createGroup(store: AppStore, group: Group): void {
 // name no default (AI-generated groups get their color from the model), and
 // no color-picker exists yet for a manual Group the way CardNode's toolbar
 // has one for Cards.
-const DEFAULT_MANUAL_GROUP_COLOR = "#94a3b8";
+export const DEFAULT_MANUAL_GROUP_COLOR = "#94a3b8";
 
 /**
  * Manual create from the current multi-card selection (CLIENT-039, docs/
@@ -1887,6 +1892,45 @@ export async function placeNoteFromVault(
     // Any other failure (offline, 5xx) — the NoteNode above is already
     // placed and stays that way; it simply has no `sourceId` yet.
   }
+}
+
+/**
+ * Imports an Obsidian `.canvas` file's content into the current Canvas
+ * (CLIENT-256, docs/client/Canvas.md "Importing an Obsidian Canvas"):
+ * parses + converts it (services/canvasImport.ts), then appends the result
+ * to this Canvas's own cards/groups/notes/edges. A no-op (never throws) on
+ * a missing Canvas, same guard every other Canvas mutation here uses.
+ *
+ * Deliberately **additive**, never a replace — this is a one-way import,
+ * not a sync, and running it again (or on an already-populated Canvas)
+ * should add a second copy rather than silently discarding the first one's
+ * own edits.
+ *
+ * No auto-layout pass runs over the result (unlike AI generation) — every
+ * imported position/size is the source file's own, by design.
+ */
+export function importObsidianCanvas(
+  store: AppStore,
+  rawCanvasFile: string,
+  colorOptions: Pick<CanvasImportOptions, "resolveColor">,
+  now: Date = new Date(),
+): void {
+  const { canvas } = store.getState();
+  if (!canvas) return;
+  const parsed = parseObsidianCanvas(rawCanvasFile);
+  const imported = convertObsidianCanvas(parsed, { mintId, now, ...colorOptions });
+  mutateCanvas(
+    store,
+    "importObsidianCanvas",
+    (c) => ({
+      ...c,
+      cards: [...c.cards, ...imported.cards],
+      groups: [...c.groups, ...imported.groups],
+      notes: [...c.notes, ...imported.notes],
+      edges: [...c.edges, ...imported.edges],
+    }),
+    now,
+  );
 }
 
 /** Vault rename-follow (docs/data-model/NoteNode.md, "File lifecycle":

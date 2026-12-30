@@ -1989,7 +1989,11 @@ def test_get_providers_includes_models_default_model_and_effort_levels(client, m
     assert claude["effort_levels"] == ["low", "medium", "high"]
 
 
-def test_get_providers_cli_provider_has_empty_models_and_null_default_and_effort(client, monkeypatch):
+def test_get_providers_claude_cli_advertises_real_model_aliases_and_effort_levels(client, monkeypatch):
+    # BACKEND-033: claude-cli used to always report empty/None/None here --
+    # now the CLI's own documented --model/--effort options.
+    from marble_server.llm_provider import CLAUDE_CLI_EFFORT_LEVELS, CLAUDE_CLI_MODELS
+
     http, _ = client
     token = _register(http)
     monkeypatch.setenv("MARBLE_REQUIRE_AUTH", "false")
@@ -1998,9 +2002,25 @@ def test_get_providers_cli_provider_has_empty_models_and_null_default_and_effort
     response = http.get("/api/v1/providers", headers={"Authorization": f"Bearer {token}"})
 
     claude_cli = {p["name"]: p for p in response.json()["providers"]}["claude-cli"]
-    assert claude_cli["models"] == []
-    assert claude_cli["default_model"] is None
-    assert claude_cli["effort_levels"] is None
+    assert claude_cli["models"] == CLAUDE_CLI_MODELS
+    assert claude_cli["default_model"] == "sonnet"
+    assert claude_cli["effort_levels"] == CLAUDE_CLI_EFFORT_LEVELS
+
+
+def test_get_providers_codex_cli_advertises_effort_levels_but_no_models(client, monkeypatch):
+    from marble_server.llm_provider import CODEX_CLI_EFFORT_LEVELS
+
+    http, _ = client
+    token = _register(http)
+    monkeypatch.setenv("MARBLE_REQUIRE_AUTH", "false")
+    monkeypatch.setattr("marble_server.llm_provider.shutil.which", lambda name: "/usr/local/bin/codex")
+
+    response = http.get("/api/v1/providers", headers={"Authorization": f"Bearer {token}"})
+
+    codex_cli = {p["name"]: p for p in response.json()["providers"]}["codex-cli"]
+    assert codex_cli["models"] == []
+    assert codex_cli["default_model"] is None
+    assert codex_cli["effort_levels"] == CODEX_CLI_EFFORT_LEVELS
 
 
 def test_resolve_llm_provider_request_model_overrides_the_provider_default(monkeypatch):
@@ -2058,12 +2078,24 @@ def test_resolve_llm_provider_cli_provider_rejects_a_model_field_with_400(monkey
     assert exc_info.value.status_code == 400
 
 
-def test_resolve_llm_provider_cli_provider_rejects_an_effort_field_with_400(monkeypatch):
+def test_resolve_llm_provider_cli_provider_accepts_and_threads_a_real_effort_level(monkeypatch):
+    # BACKEND-033: "high" is now one of claude-cli's own real effort_levels
+    # (its --effort flag), not an auto-rejected field the way every CLI
+    # provider used to treat any effort at all.
+    monkeypatch.delenv("MARBLE_REQUIRE_AUTH", raising=False)
+    monkeypatch.setattr("marble_server.llm_provider.shutil.which", lambda name: "/usr/local/bin/claude")
+
+    provider = resolve_llm_provider("cli-agent", None, "high")
+
+    assert provider._effort == "high"
+
+
+def test_resolve_llm_provider_cli_provider_rejects_an_effort_outside_its_own_levels_with_400(monkeypatch):
     monkeypatch.delenv("MARBLE_REQUIRE_AUTH", raising=False)
     monkeypatch.setattr("marble_server.llm_provider.shutil.which", lambda name: "/usr/local/bin/claude")
 
     with pytest.raises(HTTPException) as exc_info:
-        resolve_llm_provider("cli-agent", None, "high")
+        resolve_llm_provider("cli-agent", None, "not-a-real-effort-level")
 
     assert exc_info.value.status_code == 400
 

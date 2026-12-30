@@ -847,8 +847,8 @@ function CanvasInner({ onAskAi }: { onAskAi?: () => void }): React.JSX.Element {
     altDragPreview,
   ]);
   const flowEdges = useMemo(
-    () => edgesToFlowEdges(edges, pendingChanges.edgeIds, selection, locked, onAskAi),
-    [edges, pendingChanges, selection, locked, onAskAi],
+    () => edgesToFlowEdges(edges, pendingChanges.edgeIds, selection, locked, onAskAi, cards, notes),
+    [edges, pendingChanges, selection, locked, onAskAi, cards, notes],
   );
   const flowViewport = useMemo(
     () => toFlowViewport(viewport),

@@ -47,6 +47,11 @@ export type GroupFlowNode = Node<
 const GROUP_MIN_WIDTH = GROUP_PADDING * 2;
 const GROUP_MIN_HEIGHT = GROUP_PADDING * 2;
 
+// CLIENT-259 (live-testing report 2026-12-28): matches CardNode.tsx's own
+// CARD_BORDER_RADIUS -- a Group's sharp corners read as visually
+// inconsistent next to every Card's rounded ones.
+const GROUP_BORDER_RADIUS = 12;
+
 // CLIENT-077 (docs/client/Canvas.md, "Groups": "A group's only interactive
 // surface is a border band ... plus its title label; the rest of its
 // interior is inert"). Thick enough to grab reliably with a mouse, thin
@@ -361,6 +366,7 @@ export function GroupNode({ data, selected }: NodeProps<GroupFlowNode>): React.J
           borderStyle: "solid",
           borderColor: group.color,
           borderWidth: borderHovered ? "4px" : "1px",
+          borderRadius: `${GROUP_BORDER_RADIUS}px`,
           pointerEvents: selected ? "auto" : "none",
         }}
       />

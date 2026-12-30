@@ -455,6 +455,44 @@ CLAUDE_MODELS = [
 CLAUDE_EFFORT_LEVELS = ["low", "medium", "high"]
 CLAUDE_EFFORT_THINKING_BUDGET_TOKENS: dict[str, int] = {"low": 1024, "medium": 4096, "high": 16000}
 
+# BACKEND-033 (project-owner, 2026-12-28, live-testing report: the Composer's
+# Model/Effort pills showed nothing at all for claude-cli/codex-cli, since
+# these never advertised any models/effort_levels): a *separate* set from
+# the API-based Claude provider's own above -- the CLI's `--effort` flag and
+# the API's `thinking.budget_tokens` are different mechanisms with different
+# accepted values, confirmed directly against this host's installed
+# `claude --help` ("Effort level for the current session (low, medium, high,
+# xhigh, max)") rather than assumed. `CLAUDE_CLI_MODELS` uses the CLI's own
+# documented alias names ("Provide an alias for the latest model (e.g.
+# 'fable', 'opus', or 'sonnet')") rather than a raw versioned model-id
+# string -- an alias is the CLI's own stable abstraction over "whichever
+# model currently sits at that tier," so this list doesn't need updating
+# every time the underlying model id changes, matching the project owner's
+# explicit "don't hardcode this rigidly" direction better than a versioned
+# id would.
+CLAUDE_CLI_EFFORT_LEVELS = ["low", "medium", "high", "xhigh", "max"]
+CLAUDE_CLI_MODELS = [
+    {"name": "haiku", "label": "Haiku"},
+    {"name": "sonnet", "label": "Sonnet"},
+    {"name": "opus", "label": "Opus"},
+    {"name": "fable", "label": "Fable"},
+]
+
+# codex-cli: `-c model_reasoning_effort=` has no enumerated list in `codex
+# exec --help` on this host (unlike claude's own `--effort`) -- these four
+# are OpenAI's own publicly documented `reasoning_effort` values (platform-
+# wide API convention), not specific to this CLI build, offered as presets
+# rather than a closed set (`resolve_llm_provider` still only validates
+# against this list the same generic way as every other provider, so an
+# effort outside it is rejected the same clean-400 way -- a real limitation
+# of the shared validation path, not a deliberate design choice here).
+# `models` deliberately stays empty: codex has no equivalent stable alias
+# system (`--model` takes a raw, frequently-changing model id, e.g. this
+# host's own configured "gpt-6-luna") -- guessing a hardcoded list risks
+# silently breaking a real invocation with a model name that doesn't exist,
+# worse than just not offering a picker at all.
+CODEX_CLI_EFFORT_LEVELS = ["minimal", "low", "medium", "high"]
+
 
 def _claude_thinking_config(effort: Optional[str]) -> Optional[dict[str, Any]]:
     """Translate a canonical effort label into the real Anthropic SDK's
@@ -661,15 +699,18 @@ def _claude_from_env(model: Optional[str] = None, effort: Optional[str] = None) 
 
 
 def _claude_cli_from_env(model: Optional[str] = None, effort: Optional[str] = None) -> LLMProvider:
-    # `model`/`effort` are accepted only for signature parity -- this
-    # registry entry's `models=[]`/`effort_levels=None` means
-    # `resolve_llm_provider` never lets a non-`None` value reach here.
+    # BACKEND-033: this registry entry now advertises real CLAUDE_CLI_MODELS/
+    # CLAUDE_CLI_EFFORT_LEVELS, so `resolve_llm_provider` does let a non-None
+    # value reach here -- both now actually thread through to the `claude`
+    # invocation (`--model`/`--effort`, cli_agent_provider.py), not dropped.
     from marble_server.cli_agent_provider import CLAUDE_CLI_SPEC, CLIAgentProvider
 
     return CLIAgentProvider(
         spec=CLAUDE_CLI_SPEC,
         provider_name="claude-cli",
         cli_path=_cli_path_override("MARBLE_CLAUDE_CLI_PATH"),
+        model=model,
+        effort=effort,
     )
 
 
@@ -680,16 +721,25 @@ def _cli_agent_from_env(model: Optional[str] = None, effort: Optional[str] = Non
         spec=CLAUDE_CLI_SPEC,
         provider_name="cli-agent",
         cli_path=_cli_path_override("MARBLE_CLAUDE_CLI_PATH"),
+        model=model,
+        effort=effort,
     )
 
 
 def _codex_cli_from_env(model: Optional[str] = None, effort: Optional[str] = None) -> LLMProvider:
+    # BACKEND-033: `model` still can't reach here non-None (this entry's own
+    # `models=[]` means `resolve_llm_provider` rejects any requested model
+    # before this is ever called) -- `effort` can, and now actually threads
+    # through to the `codex exec` invocation (`-c model_reasoning_effort=`,
+    # cli_agent_provider.py).
     from marble_server.cli_agent_provider import CODEX_CLI_SPEC, CLIAgentProvider
 
     return CLIAgentProvider(
         spec=CODEX_CLI_SPEC,
         provider_name="codex-cli",
         cli_path=_cli_path_override("MARBLE_CODEX_CLI_PATH"),
+        model=model,
+        effort=effort,
     )
 
 
@@ -812,6 +862,7 @@ register_provider(
         name="claude-cli", label="CLI agent (claude)", build=_claude_cli_provider,
         from_env=_claude_cli_from_env, is_configured=_claude_cli_configured, cli_only=True,
         install_hint="Install Claude Code", login_command="claude login",
+        models=CLAUDE_CLI_MODELS, default_model="sonnet", effort_levels=CLAUDE_CLI_EFFORT_LEVELS,
     )
 )
 register_provider(
@@ -825,6 +876,7 @@ register_provider(
         name="cli-agent", label="CLI agent (claude)", build=_cli_agent_provider,
         from_env=_cli_agent_from_env, is_configured=_claude_cli_configured, cli_only=True,
         hidden=True, install_hint="Install Claude Code", login_command="claude login",
+        models=CLAUDE_CLI_MODELS, default_model="sonnet", effort_levels=CLAUDE_CLI_EFFORT_LEVELS,
     )
 )
 register_provider(
@@ -832,6 +884,7 @@ register_provider(
         name="codex-cli", label="CLI agent (codex)", build=_codex_cli_provider,
         from_env=_codex_cli_from_env, is_configured=_codex_cli_configured, cli_only=True,
         install_hint="Install the Codex CLI", login_command="codex login",
+        effort_levels=CODEX_CLI_EFFORT_LEVELS,
     )
 )
 

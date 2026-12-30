@@ -399,6 +399,24 @@ describe("GroupNode visual restyle (CLIENT-220, docs/client/Canvas.md, 'Groups')
     });
   });
 
+  it("gives the Group container a non-zero border-radius matching CardNode's own corner-radius scale (CLIENT-259)", async () => {
+    await withContainer(async (container, root) => {
+      const store = storeWithGroup();
+      await act(async () => {
+        root.render(
+          <AppStoreProvider store={store}>
+            <ReactFlowProvider>
+              <GroupHarness />
+            </ReactFlowProvider>
+          </AppStoreProvider>,
+        );
+      });
+
+      const background = container.querySelector<HTMLElement>(".marble-group-node__background");
+      expect(background!.style.borderRadius).toBe("12px");
+    });
+  });
+
   it("resets @xyflow/react's own reserved 'group' default node styling (dark border/padding/background) that the node wrapper's name otherwise collides with", () => {
     // @xyflow/react's own base stylesheet (never loaded into jsdom in this
     // suite) is what actually applies the colliding default in production --
