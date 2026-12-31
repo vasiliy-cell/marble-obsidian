@@ -15,6 +15,7 @@
 // embedded in that same manifest.json (one of the three files Obsidian's
 // own installer already vets and trusts), and only then extracts it --
 // never on a hash mismatch.
+import { requestUrl } from "obsidian";
 import { createHash } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
 import * as path from "node:path";
@@ -75,11 +76,19 @@ export async function downloadServerAssets(
 
     const url = `https://github.com/${RELEASE_REPO}/releases/download/${manifest.version}/${SERVER_ASSETS_FILENAME}`;
     notify("Marble: downloading bundled server assets (one-time)...");
-    const response = await fetch(url);
-    if (!response.ok) {
-      throw new Error(`download failed (${response.status} ${response.statusText}) -- ${url}`);
+    // CLIENT-264 (live-testing report 2026-12-31: a fresh Community Plugins
+    // install failed to load entirely, DevTools console: "Access to fetch
+    // at '...github.com...' from origin 'app://obsidian.md' has been
+    // blocked by CORS policy"): same root cause and fix as
+    // storage/sqlWasmDownloader.ts's own identical comment -- `requestUrl`
+    // is Obsidian's own documented fetch-alternative built for exactly this
+    // ("without any CORS restrictions"). `throw: false` keeps this module's
+    // own explicit status check/error message below.
+    const response = await requestUrl({ url, throw: false });
+    if (response.status < 200 || response.status >= 300) {
+      throw new Error(`download failed (${response.status}) -- ${url}`);
     }
-    const buffer = new Uint8Array(await response.arrayBuffer());
+    const buffer = new Uint8Array(response.arrayBuffer);
 
     notify("Marble: verifying server assets...");
     const actualHash = createHash("sha256").update(buffer).digest("hex");

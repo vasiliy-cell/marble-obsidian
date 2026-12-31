@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { createRequire } from "node:module";
 import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { App, Plugin } from "obsidian";
+import { requestUrl, type App, type Plugin } from "obsidian";
 import { PluginDatabase } from "./pluginDb.js";
 
 // sql.js needs real WASM bytes to initialize; read the bundled asset the
@@ -123,16 +123,22 @@ describe("PluginDatabase", () => {
   // failing outright.
   describe("sql-wasm.wasm first-run download (BACKEND-032)", () => {
     afterEach(() => {
-      vi.unstubAllGlobals();
+      vi.mocked(requestUrl).mockReset();
     });
 
+    // CLIENT-264: the downloader calls Obsidian's own `requestUrl` (no CORS
+    // restrictions), not the browser `fetch()` global -- see
+    // storage/sqlWasmDownloader.ts's own CLIENT-264 comment for why.
     it("downloads and verifies sql-wasm.wasm when it isn't already bundled", async () => {
       const { app, plugin, disk } = fakeApp(".obsidian/plugins/marble", { seedWasm: false });
       plugin.manifest = { ...plugin.manifest, sqlWasmSha256: WASM_SHA256 } as Plugin["manifest"];
-      vi.stubGlobal(
-        "fetch",
-        vi.fn().mockResolvedValue({ ok: true, status: 200, statusText: "OK", arrayBuffer: async () => wasmBuffer }),
-      );
+      vi.mocked(requestUrl).mockResolvedValue({
+        status: 200,
+        headers: {},
+        arrayBuffer: wasmBuffer,
+        json: undefined,
+        text: "",
+      });
 
       const db = await PluginDatabase.load(app, plugin);
       db.run("CREATE TABLE t (x INTEGER)");
@@ -143,10 +149,13 @@ describe("PluginDatabase", () => {
     it("refuses to proceed when the downloaded bytes fail checksum verification", async () => {
       const { app, plugin } = fakeApp(".obsidian/plugins/marble", { seedWasm: false });
       plugin.manifest = { ...plugin.manifest, sqlWasmSha256: "0".repeat(64) } as Plugin["manifest"];
-      vi.stubGlobal(
-        "fetch",
-        vi.fn().mockResolvedValue({ ok: true, status: 200, statusText: "OK", arrayBuffer: async () => wasmBuffer }),
-      );
+      vi.mocked(requestUrl).mockResolvedValue({
+        status: 200,
+        headers: {},
+        arrayBuffer: wasmBuffer,
+        json: undefined,
+        text: "",
+      });
 
       await expect(PluginDatabase.load(app, plugin)).rejects.toThrow(/sql-wasm\.wasm is missing/);
     });

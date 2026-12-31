@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import * as path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { zipSync } from "fflate";
+import { requestUrl } from "obsidian";
 
 const mkdirMock = vi.fn();
 const writeFileMock = vi.fn();
@@ -31,34 +32,37 @@ function hashOf(data: Uint8Array): string {
   return createHash("sha256").update(data).digest("hex");
 }
 
-function mockFetchOnce(status: number, body?: Uint8Array): void {
-  (globalThis as { fetch: typeof fetch }).fetch = vi.fn().mockResolvedValue({
-    ok: status >= 200 && status < 300,
+// CLIENT-264: `downloadServerAssets` now calls Obsidian's own `requestUrl`
+// (no CORS restrictions) instead of the browser `fetch()` global (which a
+// real Electron renderer enforces CORS on, confirmed live -- see this
+// module's own CLIENT-264 comment).
+function mockRequestUrlOnce(status: number, body?: Uint8Array): void {
+  vi.mocked(requestUrl).mockResolvedValue({
     status,
-    statusText: status === 200 ? "OK" : "Error",
-    arrayBuffer: async () => (body ?? new Uint8Array()).buffer,
+    headers: {},
+    arrayBuffer: (body ?? new Uint8Array()).buffer as ArrayBuffer,
+    json: undefined,
+    text: "",
   });
 }
 
 beforeEach(() => {
   mkdirMock.mockReset().mockResolvedValue(undefined);
   writeFileMock.mockReset().mockResolvedValue(undefined);
+  vi.mocked(requestUrl).mockReset();
 });
 
 describe("downloadServerAssets", () => {
   it("refuses to download when the manifest carries no expected checksum", async () => {
-    const fetchSpy = vi.fn();
-    (globalThis as { fetch: typeof fetch }).fetch = fetchSpy;
-
     const result = await downloadServerAssets({ version: VERSION }, SERVER_SOURCE_DIR);
 
     expect(result.ok).toBe(false);
     expect(result.error).toMatch(/no recorded server-assets checksum/);
-    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(requestUrl).not.toHaveBeenCalled();
   });
 
   it("surfaces a readable error when the download request fails", async () => {
-    mockFetchOnce(404);
+    mockRequestUrlOnce(404);
 
     const result = await downloadServerAssets(
       { version: VERSION, serverAssetsSha256: "deadbeef" },
@@ -72,7 +76,7 @@ describe("downloadServerAssets", () => {
 
   it("refuses to extract when the downloaded archive fails checksum verification", async () => {
     const zip = zipOf({ "requirements.txt": "fastapi==0.100.0\n" });
-    mockFetchOnce(200, zip);
+    mockRequestUrlOnce(200, zip);
 
     const result = await downloadServerAssets(
       { version: VERSION, serverAssetsSha256: "0".repeat(64) },
@@ -90,7 +94,7 @@ describe("downloadServerAssets", () => {
       "src/marble_server/__init__.py": "",
       "src/marble_server/app.py": "# app\n",
     });
-    mockFetchOnce(200, zip);
+    mockRequestUrlOnce(200, zip);
 
     const result = await downloadServerAssets(
       { version: VERSION, serverAssetsSha256: hashOf(zip) },
@@ -106,19 +110,14 @@ describe("downloadServerAssets", () => {
 
   it("fetches the Release asset URL derived from the manifest's own version", async () => {
     const zip = zipOf({ "requirements.txt": "fastapi==0.100.0\n" });
-    const fetchSpy = vi.fn().mockResolvedValue({
-      ok: true,
-      status: 200,
-      statusText: "OK",
-      arrayBuffer: async () => zip.buffer,
-    });
-    (globalThis as { fetch: typeof fetch }).fetch = fetchSpy;
+    mockRequestUrlOnce(200, zip);
 
     await downloadServerAssets({ version: "2.3.4", serverAssetsSha256: hashOf(zip) }, SERVER_SOURCE_DIR);
 
-    expect(fetchSpy).toHaveBeenCalledWith(
-      "https://github.com/vasiliy-cell/marble-obsidian/releases/download/2.3.4/server-assets.zip",
-    );
+    expect(requestUrl).toHaveBeenCalledWith({
+      url: "https://github.com/vasiliy-cell/marble-obsidian/releases/download/2.3.4/server-assets.zip",
+      throw: false,
+    });
   });
 
   it("refuses to write an entry whose path resolves outside the target directory", async () => {
@@ -126,7 +125,7 @@ describe("downloadServerAssets", () => {
       "../../evil.txt": new TextEncoder().encode("pwned"),
     };
     const zip = zipSync(malicious);
-    mockFetchOnce(200, zip);
+    mockRequestUrlOnce(200, zip);
 
     const result = await downloadServerAssets(
       { version: VERSION, serverAssetsSha256: hashOf(zip) },

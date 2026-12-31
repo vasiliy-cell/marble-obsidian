@@ -14,7 +14,7 @@
 // installer already vets and trusts), and only then writes it via the
 // official Vault adapter -- never a raw Node `fs` path, matching this
 // module's own "official plugin storage APIs, never hardcoded paths" rule.
-import type { App } from "obsidian";
+import { requestUrl, type App } from "obsidian";
 import { createHash } from "node:crypto";
 
 /** Same public repo `serverAssetsDownloader.ts` ships Release assets from --
@@ -66,11 +66,23 @@ export async function downloadSqlWasm(
 
     const url = `https://github.com/${RELEASE_REPO}/releases/download/${manifest.version}/${SQL_WASM_FILENAME}`;
     notify("Marble: downloading local database engine (one-time)...");
-    const response = await fetch(url);
-    if (!response.ok) {
-      throw new Error(`download failed (${response.status} ${response.statusText}) -- ${url}`);
+    // CLIENT-264 (live-testing report 2026-12-31: a fresh Community Plugins
+    // install failed to load entirely, DevTools console: "Access to fetch
+    // at '...github.com...' from origin 'app://obsidian.md' has been
+    // blocked by CORS policy"): the browser `fetch()` global enforces CORS
+    // like any other renderer code, and GitHub's release-asset redirect
+    // chain carries no `Access-Control-Allow-Origin` permitting an
+    // arbitrary custom-scheme origin. `requestUrl` is Obsidian's own
+    // documented fetch-alternative built for exactly this -- "request a URL
+    // using HTTP/HTTPS, without any CORS restrictions" -- so it reaches the
+    // same bytes without ever going through the browser's CORS check.
+    // `throw: false` keeps this module's own explicit status check/error
+    // message below instead of `requestUrl`'s own default throw-on-4xx+.
+    const response = await requestUrl({ url, throw: false });
+    if (response.status < 200 || response.status >= 300) {
+      throw new Error(`download failed (${response.status}) -- ${url}`);
     }
-    const buffer = new Uint8Array(await response.arrayBuffer());
+    const buffer = new Uint8Array(response.arrayBuffer);
 
     notify("Marble: verifying local database engine...");
     const actualHash = createHash("sha256").update(buffer).digest("hex");
